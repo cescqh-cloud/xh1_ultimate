@@ -125,8 +125,12 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
         assert vals[1][1] == exp_sub and vals[2][1] == exp_sub
     print("[6] Stage B 全部 5 个 WB 菜单节点 (含 WB R/B 偏移微调子菜单继承) PASSED")
 
-    # 4. 全部 30 个 GVFF 图标往返校验
-    for idx in range(1, 31):
+    # 4. 从已打补丁的图标索引上限读取实际图标数。
+    icon_limit = base.rd_u32(out, base.ICO_EXT_MAX_REFS[0])
+    last_icon_id = ((icon_limit >> 4) & 0xF000) | (icon_limit & 0xFFF)
+    icon_count = last_icon_id - 0x0BBB
+    assert icon_count in (30, 40)
+    for idx in range(1, icon_count + 1):
         wh, fl, ptr = struct.unpack_from("<III", out, ult.NEW_ICO_EXT_VA + idx * 12)
         assert out[ptr : ptr + 4] == b"GVFF"
         hdr_sz, n_paths, n_paints = struct.unpack_from("<III", out, ptr + 0x10)
@@ -141,7 +145,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
             assert re_enc == payload
         else:
             assert base.parse_gvff(re_enc) == g
-    print("[7] 全部 30 个 GVFF 矢量图标 (0xFF000BBC..0xFF000BD9) 往返解析 PASSED")
+    print(f"[7] 全部 {icon_count} 个 GVFF 矢量图标往返解析 PASSED")
 
     # 5. 可选：--config-json 回环重建 SHA-256 比特级一致性
     if gfx_dat is not None and config_json is not None and gfx_dat.exists() and config_json.exists():

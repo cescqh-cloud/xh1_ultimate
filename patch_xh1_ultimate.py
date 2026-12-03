@@ -73,6 +73,9 @@ CCFXB_C17_OFF  = 0x0FA5  # 0xF24 + 0x81 (0x010A2AEC+slot*0x100+0x81 == 0)
 
 # seg0 核心系统表地址
 SEG0_CONV_INDEX_VA   = 0x010D15B8  # u32[0x59C] item_id -> ConvTable ptr
+FILM_MAIN_CONV_ITEMS = range(0x264, 0x26A)
+FILM_BKT_CONV_ITEMS  = range(0x26C, 0x272)
+EXPERIMENTAL_FILM_KEYS = ("FC", "P4")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -427,6 +430,7 @@ def build_matrix_hook_ultimate_stub(
     data_film_matrices_va: int,
     data_cce_mats_va: int,
     data_ccfxb_mats_va: int,
+    film_count: int = 4,
 ) -> bytes:
     """挂接在 matrix_loader 0x01756CA4：
     1) 若 slot=[r5+0x91] in 1..4，加载新增胶片 3x3 Q10 矩阵；
@@ -441,7 +445,7 @@ def build_matrix_hook_ultimate_stub(
     # --- Step 1: 自定义 4 款胶片矩阵覆写 ---
     emit(enc_ldrb_uimm(3, 5, base.CTX_CUSTOM_SLOT_OFF))      # ldrb  r3, [r5, #0x91]
     emit(base.enc_sub_imm8(3, 3, 1))
-    emit(base.enc_cmp_imm8(3, 3))
+    emit(base.enc_cmp_imm8(3, film_count - 1))
     idx_skip_film = len(insns); emit(0)
 
     emit(base.enc_movw(0, data_film_matrices_va & 0xFFFF))
@@ -544,6 +548,7 @@ def build_curve_3ch_ultimate_stub(
     data_film_curves_va: int,
     data_cce_curves_va: int,
     data_ccfxb_curves_va: int,
+    film_count: int = 4,
 ) -> bytes:
     """终极 3 通道曲线构建桩（Liveview + Still 共享）：
     1) 生成全 20 款胶片 3x28 基础曲线；
@@ -568,7 +573,7 @@ def build_curve_3ch_ultimate_stub(
 
     emit(enc_ldrb_uimm(3, 4, base.CTX_CUSTOM_SLOT_OFF))
     emit(base.enc_sub_imm8(3, 3, 1))
-    emit(base.enc_cmp_imm8(3, 3))
+    emit(base.enc_cmp_imm8(3, film_count - 1))
     idx_dup_3 = len(insns); emit(0)
 
     # 拷贝 168 B 3通道曲线 (r0 = data_film_curves_va + r3 * 168)
@@ -1055,8 +1060,62 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
 
 
 # ---------------------------------------------------------------------------
-# 7. 主构建流程（20 款胶片全家桶 + 阶段 C 3×3 正交彩色铬蓝与色彩效果）
+# 7. 主构建流程
 # ---------------------------------------------------------------------------
+def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
+    """为实验胶片分配固定编号，保持 C1–C7 和 RAW 的模式映射稳定。"""
+    if "extra_films" not in config:
+        return []
+    extras = config["extra_films"]
+    if not isinstance(extras, dict) or set(extras) != set(EXPERIMENTAL_FILM_KEYS):
+        raise ValueError("extra_films 需要 FC 和 P4 两组实验参数")
+    films = []
+    descriptions = (
+        ("FORTE CHROME", "高饱和反转片实验风格", "Vivid reversal film study"),
+        ("PORTRA 400", "柔和肤色彩负片实验风格", "Soft colour negative study"),
+    )
+    for index, (key, (title, chinese, english)) in enumerate(zip(EXPERIMENTAL_FILM_KEYS, descriptions)):
+        spec = extras[key]
+        if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
+            raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
+        films.append({
+            "key": key,
+            "slot": 5 + index,
+            # 21–24 是固件的 MAX / IGNORE / BACKUP_GET / PREV_GET。
+            "ui_id": 25 + index,
+            "mode_id": 23 + index,
+            "bkup_id": 23 + index,
+            "dev_id": 21 + index,
+            "ptp_id": 0x14 + index,
+            "insert_after_ui": (1, 12)[index],  # Velvia / PRO Neg. Std
+            "letters": tuple(key),
+            "use_official_nc_gvff": False,
+            "title": title,
+            "comment": chinese if use_chinese else english,
+            "matrix_q10": spec["matrix_q10"],
+            "curves_rgb": spec["curves_rgb"],
+        })
+    return films
+
+
+def expanded_film_conv_table(buf: bytearray, old_va: int, films: list[dict], bracket: bool) -> bytes:
+    """保留已有 21 行，跳过四个控制值，并把终止行移到新条目之后。"""
+    stock_end = old_va + 21 * 16
+    sentinel = struct.pack("<4I", *([0xFFFF] * 4))
+    if buf[stock_end:stock_end + 16] != sentinel:
+        raise ValueError(f"胶片 ConvTable {old_va:#x} 终止行不符")
+    unsupported = 0x7FFFFFFE
+    table = bytearray(buf[old_va:stock_end])
+    table.extend(struct.pack("<4I", *([unsupported] * 4)) * 4)
+    for film in films:
+        if len(table) // 16 != film["ui_id"]:
+            raise ValueError(f"胶片 {film['key']} 的 UI 编号与 ConvTable 行号不符")
+        ptp = unsupported if bracket else film["ptp_id"]
+        dev = unsupported if bracket else film["dev_id"]
+        table.extend(struct.pack("<4I", film["bkup_id"], ptp, film["mode_id"], dev))
+    return bytes(table) + sentinel
+
+
 def patch_ffboot_ultimate(
     ffboot_in: Path,
     gfx_dat: Path,
@@ -1096,6 +1155,7 @@ def patch_ffboot_ultimate(
     films = base.default_custom_film_specs(nc_curves_rgb, use_chinese=use_chinese)
     stage_c = default_stage_c_config(use_chinese=use_chinese)
     stage_b = default_stage_b_config(use_chinese=use_chinese)
+    extra_films = []
 
     if config_override is not None:
         ov = json.loads(config_override.read_text(encoding="utf-8"))
@@ -1112,12 +1172,20 @@ def patch_ffboot_ultimate(
                     stage_c[k].update(ov["stage_c"][k])
         if "stage_b" in ov:
             stage_b.update(ov["stage_b"])
+        extra_films = experimental_film_specs(ov, use_chinese)
+    films.extend(extra_films)
 
     for f in films:
         if len(f["matrix_q10"]) != 9 or any(not (-4096 <= v <= 4095) for v in f["matrix_q10"]):
             raise ValueError(f"{f['key']} 矩阵系数非法")
         if len(f["curves_rgb"]) != 3 or any(len(ch) != 28 for ch in f["curves_rgb"]):
             raise ValueError(f"{f['key']} 曲线维度非法")
+    for f in extra_films:
+        if any(type(value) is not int for value in f["matrix_q10"]):
+            raise ValueError(f"{f['key']} 矩阵需要整数系数")
+        if any(type(value) is not int or not 0 <= value <= 16383
+               for channel in f["curves_rgb"] for value in channel):
+            raise ValueError(f"{f['key']} 曲线需要 0 到 16383 的整数控制点")
     validate_stage_c_config(stage_c)
     validate_stage_b_config(stage_b)
 
@@ -1174,8 +1242,9 @@ def patch_ffboot_ultimate(
         ch1, ch2 = f["letters"]
         icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
         f["ico_ids"] = {}
+        alloc_icon = alloc_entry2 if f["ui_id"] >= 25 else alloc_gvff
         for ic in icon_set:
-            va = alloc_gvff(ic["payload"], f"{f['key']}_{ic['kind']}")
+            va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
             wh = (ic["h"] << 16) | ic["w"]
             ico_ext_blob.extend(struct.pack("<III", wh, ic["flags"], va))
             f["ico_ids"][ic["kind"]] = next_ico_id
@@ -1269,8 +1338,8 @@ def patch_ffboot_ultimate(
     for va in base.MSG_EXT_MAX_F78_REFS:
         base.patch_movw_imm_preserve_reg(buf, va, 0x0F78, max_msg_id - 1, f"MSG_EXT max-1 -> {max_msg_id-1:#x}")
 
-    # 4. Base 20 胶片：ConvTable 4 行升级 + 4 张胶片能力表 + 阶段 A 高光/阴影能力表扩容
-    for f in films:
+    # 4. 胶片 ConvTable 与能力表，及阶段 A 高光/阴影能力表
+    for f in films[:4]:
         row_main = base.CONV_MAIN_BASE_VA + f["ui_id"] * 16
         row_bkt  = base.CONV_BKT_BASE_VA  + f["ui_id"] * 16
         new_main = (f["bkup_id"], f["ptp_id"], f["mode_id"], f["dev_id"])
@@ -1278,6 +1347,16 @@ def patch_ffboot_ultimate(
         for k in range(4):
             base.wr_u32(buf, row_main + k * 4, new_main[k], expected=f["conv_expected_main"][k], desc=f"ConvMain {f['key']}")
             base.wr_u32(buf, row_bkt  + k * 4, new_bkt[k],  expected=f["conv_expected_bkt"][k],  desc=f"ConvBkt {f['key']}")
+
+    if extra_films:
+        for items, old_va, bracket in (
+            (FILM_MAIN_CONV_ITEMS, base.CONV_MAIN_BASE_VA, False),
+            (FILM_BKT_CONV_ITEMS, base.CONV_BKT_BASE_VA, True),
+        ):
+            new_table = expanded_film_conv_table(buf, old_va, extra_films, bracket)
+            new_va = alloc_entry2(new_table, "Film BKT ConvTable" if bracket else "Film ConvTable")
+            for item in items:
+                base.wr_u32(buf, SEG0_CONV_INDEX_VA + item * 4, new_va, expected=old_va, desc=f"Conv[{item:#x}] film")
 
     def expand_generic_cap_table(old_va: int, extra_vals: list[int], flags_8b: bytes) -> bytes:
         rows = bytearray()
@@ -1348,6 +1427,8 @@ def patch_ffboot_ultimate(
     def make_film_insertions(kind: str):
         ins = []
         for f in films:
+            if f["ui_id"] >= 25 and kind.startswith("movie_"):
+                continue
             ico, msg = f["ico_ids"], f["msg_ids"]
             if kind == "still_main":
                 w = (0x047D, ico["VALS"], msg["VALM"], msg["COMMENT"], ico["MAIN"], 0, 0, 0, 0, 0, 0, 0)
@@ -1576,7 +1657,7 @@ def patch_ffboot_ultimate(
     for va, exp_u16, new_u16, desc in base.PRESET1_AUX_U16_PATCHES:
         base.wr_u16(buf, va, new_u16, expected=exp_u16, desc=desc)
 
-    # 4 款胶片曲线/矩阵 + 9 个开关跳板保留在 seg1 尾洞
+    # 模式跳板留在 seg1 尾区。实验版的曲线和矩阵需要连续的 .rodata 空间。
     curves_blob = bytearray()
     matrices_blob = bytearray()
     for f in films:
@@ -1584,10 +1665,15 @@ def patch_ffboot_ultimate(
             curves_blob.extend(struct.pack("<28H", *ch))
         matrices_blob.extend(struct.pack("<9hH", *f["matrix_q10"], 0))
 
-    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA)
+    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films))
+    if base.STUB_SWITCHES_VA + len(stub_sw) > base.DATA_CURVES_VA:
+        raise ValueError("胶片模式跳板超过保留空间")
     base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.STUB_SWITCHES_VA, stub_sw, "switch_trampolines")
-    base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.DATA_CURVES_VA,   bytes(curves_blob), "curves_4x3x28")
-    base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.DATA_MATRICES_VA, bytes(matrices_blob), "matrices_4x3x3")
+    film_curves_va = base.DATA_CURVES_VA
+    film_matrices_va = base.DATA_MATRICES_VA
+    if not extra_films:
+        base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, film_curves_va, bytes(curves_blob), "film curves")
+        base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, film_matrices_va, bytes(matrices_blob), "film matrices")
 
     for pva, exp_old, tgt_va, desc in sw_patches:
         base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
@@ -1613,14 +1699,27 @@ def patch_ffboot_ultimate(
     data_ccfxb_mats_va   = alloc_seg1_ro(ccfxb_mats_blob,   "STAGE_C_CCFXB_MATS")
     data_cce_curves_va   = alloc_seg1_ro(cce_curves_blob,   "STAGE_C_CCE_CURVES")
     data_ccfxb_curves_va = alloc_seg1_ro(ccfxb_curves_blob, "STAGE_C_CCFXB_CURVES")
+    stage_b_params_blob = struct.pack(
+        "<6i",
+        stage_b["onset_ratio_q8"],
+        stage_b["slope_q8"],
+        stage_b["wa_r_delta_q10"],
+        stage_b["wa_b_delta_q10"],
+        stage_b["aa_r_delta_q10"],
+        stage_b["aa_b_delta_q10"],
+    )
+    data_stage_b_params_va = alloc_seg1_ro(stage_b_params_blob, "STAGE_B_AWB_PARAMS")
+    if extra_films:
+        film_curves_va = alloc_seg1_ro(curves_blob, "Film curves")
+        film_matrices_va = alloc_seg1_ro(matrices_blob, "Film matrices")
 
     # 终极矩阵钩子 & 曲线钩子 & 阶段 A 半档高光阴影钩子置于 seg1 头部 4 KB 黄金空洞 (0x0156D040)
     stub_mat_va = seg1_head_cursor
-    stub_mat = build_matrix_hook_ultimate_stub(stub_mat_va, base.DATA_MATRICES_VA, data_cce_mats_va, data_ccfxb_mats_va)
+    stub_mat = build_matrix_hook_ultimate_stub(stub_mat_va, film_matrices_va, data_cce_mats_va, data_ccfxb_mats_va, len(films))
     alloc_seg1_head(stub_mat, "MATRIX_HOOK_ULTIMATE")
 
     stub_curve_va = seg1_head_cursor
-    stub_curve = build_curve_3ch_ultimate_stub(stub_curve_va, base.DATA_CURVES_VA, data_cce_curves_va, data_ccfxb_curves_va)
+    stub_curve = build_curve_3ch_ultimate_stub(stub_curve_va, film_curves_va, data_cce_curves_va, data_ccfxb_curves_va, len(films))
     alloc_seg1_head(stub_curve, "BUILD_CURVE_3CH_ULTIMATE")
 
     stub_still_va = seg1_head_cursor
@@ -1633,17 +1732,7 @@ def patch_ffboot_ultimate(
     for pva, exp_old, tgt_va, desc in stage_a_patches:
         base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
 
-    # 阶段 B 参数表置于 seg1 .rodata 空洞，2 个代码桩（AWB WA/AA + EXIF 0x1002）置于 seg1 头部空洞
-    stage_b_params_blob = struct.pack(
-        "<6i",
-        stage_b["onset_ratio_q8"],
-        stage_b["slope_q8"],
-        stage_b["wa_r_delta_q10"],
-        stage_b["wa_b_delta_q10"],
-        stage_b["aa_r_delta_q10"],
-        stage_b["aa_b_delta_q10"],
-    )
-    data_stage_b_params_va = alloc_seg1_ro(stage_b_params_blob, "STAGE_B_AWB_PARAMS")
+    # 阶段 B 的 AWB 和 EXIF 钩子。
     stub_stage_b_va = seg1_head_cursor
     stub_stage_b, stage_b_patches = build_stage_b_awb_stubs(stub_stage_b_va, data_stage_b_params_va)
     alloc_seg1_head(stub_stage_b, "STAGE_B_AWB_STUBS")
@@ -1684,6 +1773,7 @@ def patch_ffboot_ultimate(
         "output_sha256": hashlib.sha256(buf).hexdigest(),
         "output_size": len(buf),
         "total_icons": total_icons,
+        "experimental_films": [f["title"] for f in extra_films],
         "max_ico_id": hex(0xFF000000 | max_ico_id),
         "max_msg_id": hex(max_msg_id),
         "gvff_free_bytes": base.GVFF_CAVE_END - gvff_cursor,
@@ -1760,11 +1850,14 @@ def main() -> None:
 
     info = patch_ffboot_ultimate(args.ffboot_in, args.gfx_dat, args.output, use_chinese=use_cn, config_override=args.config_json)
     print("=======================================================================")
-    print("X-H1 2.15 Ultimate 全能增强固件（20胶片 + C彩色铬蓝 + A半档高光阴影 + B双优先AWB）构建成功！")
+    film_count = 20 + len(info["experimental_films"])
+    print(f"X-H1 2.15 Ultimate（{film_count} 款胶片 + 彩色铬蓝 + 0.5 档高光阴影 + 双优先 AWB）构建成功")
+    if info["experimental_films"]:
+        print("  实验胶片     " + " / ".join(info["experimental_films"]))
     print(f"  输出镜像     : {args.output} ({info['output_size']:,} B)")
     print(f"  SHA-256      : {info['output_sha256']}")
     print(f"  GVFF 图标    : {info['total_icons']} 个（上限 {info['max_ico_id']}）")
-    print(f"  MSG_EXT 文案 : 上限 {info['max_msg_id']}（4胶片 + C色彩效果/彩色铬蓝 + A半档 + B双优先AWB）")
+    print(f"  MSG_EXT 文案 : 上限 {info['max_msg_id']}（{film_count - 16} 款扩展胶片、色彩效果、彩色铬蓝、半档、双优先 AWB）")
     print(f"  空间余量     : GVFF={info['gvff_free_bytes']:,}B | Entry2={info['entry2_free_bytes']:,}B | "
           f"seg0={info['seg0_code_free_bytes']:,}B | seg1_head={info['seg1_head_free_bytes']:,}B | seg1_ro={info['seg1_ro_free_bytes']:,}B")
     print(f"  Stage C 坐标 : {json.dumps(info['stage_c'], ensure_ascii=False)}")

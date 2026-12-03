@@ -1,0 +1,10 @@
+PORTRA 400 for X-H1, experimental profile
+
+Source profiles by Andrea Volpato, Spektrafilm
+https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc
+
+The Kodak Portra 400 negative and Kodak Portra Endura print model were sampled
+in sRGB and fitted to an X-H1 3x3 Q10 matrix and three 28-control-point tone
+curves. The derived P4 coefficients in xh1_ultimate_22_experimental.json are
+provided under Creative Commons Attribution-ShareAlike 4.0 International.
+The upstream SPEKTRAFILM_LICENSE.txt is included alongside this file.
