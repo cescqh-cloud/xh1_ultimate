@@ -1,0 +1,23 @@
+# Fujifilm official firmware binaries & dual-boot images (copyright Fujifilm, DO NOT commit)
+*.DAT
+*.dat
+*.bin
+*.BIN
+
+# Private photos & raw samples
+*.JPG
+*.jpg
+*.RAF
+*.raf
+*.MOV
+*.mov
+raw*/
+sd/
+sd_*/
+
+# Python cache & temporary files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+tmp_*.bin
