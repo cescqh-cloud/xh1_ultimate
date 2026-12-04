@@ -19,12 +19,23 @@
 
 ![20 档基线的 GVFF 图标预览](docs/icons_preview.png)
 
-### 两款实验胶片的色彩来源
+## 胶片滤镜的原理
 
+22 档包含原厂 16 款和独立新增的 6 款。选中新增胶片后，固件按模式编号读取对应的矩阵和曲线，交给 X-H1 原有的成像管线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射](patch_xh1_film_suite.py#L855) · [参数接入](patch_xh1_ultimate.py#L1863)
+
+- **3×3 色彩矩阵（`matrix_q10`）** 用 9 个系数重新混合红、绿、蓝通道，改变色相和饱和度。系数采用 Q10 定点格式，`1024` 代表 `1.0`。
+- **RGB 三通道曲线（`curves_rgb`）** 为每个通道保存 28 个控制点，可分别调整暗部、中间调和高光的反差与色彩倾向。
+
+构建脚本把这两组参数写入 SD 启动镜像 `ffboot.bin`。22 档配置中的 `films` 保存 NC、EB、NN、RA，`extra_films` 保存 FC、P4。修改参数后需要重新构建镜像。[22 档调色配置](xh1_ultimate_22_experimental.json)
+
+### 六款新增胶片的参数来源
+
+- **Classic Neg.** 采用 GFX 50S 4.52 固件中的三条原厂 `SUPERIA` 曲线，搭配项目为 X-H1 配置的色彩矩阵。[曲线提取](patch_xh1_film_suite.py#L390)
+- **ETERNA Bleach Bypass、Nostalgic Neg.、REALA ACE** 以 X-H1 原有胶片曲线为基础，混合曲线并调整各通道的阶调，同时为每款配置独立矩阵，近似目标风格。[基线调色](patch_xh1_film_suite.py#L156)
 - **FORTE CHROME** 从两组 X-T6 的 PROVIA / FORTE CHROME 同场景实拍拟合。两组交叉留样的平均 ΔE00 为 2.41 和 4.66，其中一组的部分高饱和颜色偏差较大。[CameraLabs 实拍对照](https://www.cameralabs.com/fujifilm-x-t6-review/)
-- **PORTRA 400** 从 Andrea Volpato 的 Spektrafilm Kodak Portra 400 负片与 Kodak Portra Endura 相纸模型拟合。独立 RGB 样本的平均 ΔE00 为 3.59。衍生参数按 CC BY-SA 4.0 提供。[模型来源](https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc) · [许可](docs/spektrafilm/SPEKTRAFILM_LICENSE.txt) · [衍生变更](docs/spektrafilm/CHANGELOG.txt)
+- **PORTRA 400** 在电脑上采样 Andrea Volpato 的 Spektrafilm Kodak Portra 400 负片和 Kodak Portra Endura 相纸模型，再从模拟结果拟合机内矩阵和曲线。独立 RGB 样本的平均 ΔE00 为 3.59。衍生参数按 CC BY-SA 4.0 提供。[模型来源](https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc) · [许可](docs/spektrafilm/SPEKTRAFILM_LICENSE.txt) · [衍生变更](docs/spektrafilm/CHANGELOG.txt)
 
-两款各有一个 3×3 Q10 色彩矩阵和三条 28 点曲线。上述误差来自电脑端拟合验证。菜单值分别为 25 和 26，MakerNote FilmMode 使用实验编号 `0xF100` 和 `0xF200`。
+上述色差来自电脑端拟合验证，X-H1 直出色彩待实拍确认。FORTE CHROME 和 PORTRA 400 的菜单值分别为 25 和 26，MakerNote FilmMode 使用实验编号 `0xF100` 和 `0xF200`。
 
 ---
 
