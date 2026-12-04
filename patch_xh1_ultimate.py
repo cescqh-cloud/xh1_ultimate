@@ -32,6 +32,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import patch_xh1_film_suite as base  # noqa: E402
+import patch_xh1_standby as standby  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. 全固件安全黄金空洞布局（已实锤全零、0 引用、MMU 映射区内）
@@ -129,6 +130,8 @@ HL_CONV_OLD_VA = 0x00F25688
 SH_CONV_OLD_VA = 0x00F1BDC0
 HL_CAP_OLD_VA  = 0x00F17BC8
 SH_CAP_OLD_VA  = 0x00F18768
+HL_Q_NODE_VA = 0x00F468A8
+SH_Q_NODE_VA = 0x00F534C8
 
 # 6 个新增半档：(val_id, insert_after_id, label, dev_para_signed, exif_val)
 HALF_STEP_SPECS = [
@@ -919,6 +922,103 @@ def build_stage_a_half_step_stubs(start_va: int) -> tuple[bytes, list[tuple[int,
     return struct.pack(f"<{len(insns)}I", *insns), patches
 
 
+def tone_integer_rounder() -> list[int]:
+    """将 r0 中的半档编号映射为靠近零的整数档。"""
+    return [
+        0xE3500006,  # cmp   r0, #6
+        0x912FFF1E,  # bxls  lr
+        0xE2400009,  # sub   r0, r0, #9
+        0xE3500004,  # cmp   r0, #4
+        0x32800001,  # addlo r0, r0, #1   (9..12 -> 1..4)
+        0x312FFF1E,  # bxlo  lr
+        0xE3500005,  # cmp   r0, #5       (13, 14 -> 4, 5)
+        0x83A00004,  # movhi r0, #4       (其它异常值 -> 0 档)
+        0xE12FFF1E,  # bx    lr
+    ]
+
+
+def build_stock_tone_compat(start_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+    """在照片高光、阴影设置的读写边界兼容旧版已保存的半档。"""
+    insns = tone_integer_rounder()
+    read_return = 0xE8BD8818  # pop {r3, r4, fp, pc}
+    read_stub = start_va + len(insns) * 4
+    insns.extend((base.enc_b(read_stub, start_va, link=True), read_return))
+    patches = [
+        (site, read_return, read_stub, "整数档高光/阴影读取")
+        for site in (0x00C0AE04, 0x00C0AE24, 0x00C0AE7C, 0x00C0AE9C)
+    ]
+
+    # 原厂 setter 已在 r3 算出当前设置或 C1–C7 槽的写入地址。
+    for site, offset in ((0x00BE0424, 4), (0x00BE0500, 0x2A7),
+                         (0x00BE06E0, 5), (0x00BE07BC, 0x2A9)):
+        stub = start_va + len(insns) * 4
+        insns.extend((
+            0xE1A00004,                                    # mov  r0, r4
+            base.enc_b(stub + 4, start_va, link=True),
+            0xE5C30000 | offset,                           # strb r0, [r3, #offset]
+            base.enc_b(stub + 12, SEG0_NVRAM_W_TAIL),
+        ))
+        patches.append((site, 0xE5C34000 | offset, stub, "整数档高光/阴影写入"))
+
+    return struct.pack(f"<{len(insns)}I", *insns), patches
+
+
+def build_q_tone_integer_stubs(start_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+    """仅在照片 Q 菜单查询图标或光标时使用整数档编号。"""
+    insns = tone_integer_rounder()
+    patches: list[tuple[int, int, int, str]] = []
+
+    def current_va() -> int:
+        return start_va + len(insns) * 4
+
+    def finish_hook(site: int, original: int, entry: int, skip_branches: tuple[int, ...], desc: str) -> None:
+        resume = current_va()
+        for index in skip_branches:
+            insns[index] = base.enc_b(start_va + index * 4, resume, cond=0x1)
+        insns.extend((original, base.enc_b(resume + 4, site + 4)))
+        patches.append((site, original, entry, desc))
+
+    display_entry = current_va()
+    insns.append(base.enc_cmp_imm8(0, 3))  # 照片 Q 菜单的页面编号
+    skip_page = len(insns)
+    insns.extend((
+        0,  # bne 原厂入口
+        base.enc_movw(12, HL_ITEM_ID),
+        0xE151000C,  # cmp r1, ip
+        base.enc_movw(12, SH_ITEM_ID, cond=0x1),
+        0x1151000C,  # cmpne r1, ip
+    ))
+    skip_item = len(insns)
+    insns.extend((
+        0,            # bne 原厂入口
+        0xE92D4001,  # push {r0, lr}
+        0xE1A00002,  # mov r0, r2
+    ))
+    insns.append(base.enc_b(current_va(), start_va, link=True))
+    insns.extend((
+        0xE1A02000,  # mov r2, r0
+        0xE8BD4001,  # pop {r0, lr}
+    ))
+    finish_hook(0x0157AA80, 0xE92D4FF0, display_entry, (skip_page, skip_item), "Q 高光/阴影图标")
+
+    row_entry = current_va()
+    insns.extend((
+        base.enc_movw(12, HL_Q_NODE_VA & 0xFFFF),
+        base.enc_movt(12, HL_Q_NODE_VA >> 16),
+        0xE151000C,  # cmp r1, ip
+        base.enc_movw(12, SH_Q_NODE_VA & 0xFFFF, cond=0x1),
+        base.enc_movt(12, SH_Q_NODE_VA >> 16, cond=0x1),
+        0x1151000C,  # cmpne r1, ip
+    ))
+    skip_node = len(insns)
+    insns.extend((0, 0xE92D4008))  # bne 原厂入口 / push {r3, lr}
+    insns.append(base.enc_b(current_va(), start_va, link=True))
+    insns.append(0xE8BD4008)  # pop {r3, lr}
+    finish_hook(0x0157EDFC, 0xE92D0BF0, row_entry, (skip_node,), "Q 高光/阴影光标")
+
+    return struct.pack(f"<{len(insns)}I", *insns), patches
+
+
 # ---------------------------------------------------------------------------
 # 6C. 阶段 B 36x36 官方风 WB 小图标生成器 & seg1 AWB WA/AA + EXIF 0x1002 钩子
 # ---------------------------------------------------------------------------
@@ -1122,10 +1222,21 @@ def patch_ffboot_ultimate(
     ffboot_out: Path,
     use_chinese: bool = True,
     config_override: Path | None = None,
+    standby_seconds: int = 0,
+    stock_tone: bool = False,
+    tone_main_menu_only: bool = False,
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
         raise ValueError(f"ffboot.bin 大小不足: {len(buf):,} B")
+    if stock_tone and tone_main_menu_only:
+        raise ValueError("整数档构建和主菜单半档构建只能选择一项")
+    if standby_seconds:
+        if standby_seconds not in standby.TIMEOUTS:
+            raise ValueError(f"拍摄待机时间应为 {standby.TIMEOUTS} 秒")
+        if hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
+            raise ValueError("拍摄待机补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
+    half_step_specs = () if stock_tone else HALF_STEP_SPECS
 
     # 0. 段头与所有黄金空洞全零强校验
     if base.rd_u32(buf, base.XH1_SEG0_BASE + 4) != base.XH1_SEG0_BASE or base.rd_u32(buf, base.XH1_SEG0_BASE + 28) != 0xAAAAFFFF:
@@ -1254,14 +1365,15 @@ def patch_ffboot_ultimate(
     # 阶段 A: 6 个官方风 80x48 Q 菜单半档矢量数字图标 (+3.5, +2.5, +1.5, +0.5, -0.5, -1.5)
     qmenu_tmpl = nc_template_icons[3]  # QMENU 80x48
     half_step_ico_ids: dict[int, int] = {}
-    for val_id, _after, label, _dev, _exif in HALF_STEP_SPECS:
-        ic = build_qmenu_text_gvff(qmenu_tmpl, label)
-        va = alloc_entry2(ic["payload"], f"Q_HALF_{label}")
-        wh = (ic["h"] << 16) | ic["w"]
-        ico_ext_blob.extend(struct.pack("<III", wh, ic["flags"], va))
-        half_step_ico_ids[val_id] = next_ico_id
-        next_ico_id += 1
-        total_icons += 1
+    if not tone_main_menu_only:
+        for val_id, _after, label, _dev, _exif in half_step_specs:
+            ic = build_qmenu_text_gvff(qmenu_tmpl, label)
+            va = alloc_entry2(ic["payload"], f"Q_HALF_{label}")
+            wh = (ic["h"] << 16) | ic["w"]
+            ico_ext_blob.extend(struct.pack("<III", wh, ic["flags"], va))
+            half_step_ico_ids[val_id] = next_ico_id
+            next_ico_id += 1
+            total_icons += 1
 
     # 阶段 B: 4 个官方风 WA/AA 矢量图标 (80x48 Q 菜单大图标 + 36x36 菜单/Fn 小图标)
     wb_ico_ids: dict[str, int] = {}
@@ -1320,7 +1432,7 @@ def patch_ffboot_ultimate(
 
     # 阶段 A 半档高光/阴影数字文案（6 条，高光与阴影菜单共用）
     half_step_msg_ids: dict[int, int] = {}
-    for val_id, _after, label, _dev, _exif in HALF_STEP_SPECS:
+    for val_id, _after, label, _dev, _exif in half_step_specs:
         half_step_msg_ids[val_id] = add_msg(label, hl_val_props)
 
     # 阶段 B 双优先自动白平衡标题与说明（4 条）
@@ -1386,12 +1498,13 @@ def patch_ffboot_ultimate(
         cap_ptr_override[ptr_slot_va] = alloc_entry2(new_cap_blob, desc)
 
     # 阶段 A: 扩容 Highlight (0x284, slot 0x00F17020) & Shadow (0x286, slot 0x00F17028) 能力表 (+6 半档 9..14)
-    hs_extra_ids = [s[0] for s in HALF_STEP_SPECS]
-    hs_flags_8b = bytes([0, 1, 0, 1, 1, 1, 1, 1])  # 与原厂 +4/+3/+2/+1/-1/-2 完全一致
-    new_hl_cap_va = alloc_entry2(expand_generic_cap_table(HL_CAP_OLD_VA, hs_extra_ids, hs_flags_8b), "CapHighlight_13")
-    new_sh_cap_va = alloc_entry2(expand_generic_cap_table(SH_CAP_OLD_VA, hs_extra_ids, hs_flags_8b), "CapShadow_13")
-    cap_ptr_override[0x00F17020] = new_hl_cap_va
-    cap_ptr_override[0x00F17028] = new_sh_cap_va
+    if not stock_tone:
+        hs_extra_ids = [s[0] for s in HALF_STEP_SPECS]
+        hs_flags_8b = bytes([0, 1, 0, 1, 1, 1, 1, 1])  # 与原厂 +4/+3/+2/+1/-1/-2 完全一致
+        new_hl_cap_va = alloc_entry2(expand_generic_cap_table(HL_CAP_OLD_VA, hs_extra_ids, hs_flags_8b), "CapHighlight_13")
+        new_sh_cap_va = alloc_entry2(expand_generic_cap_table(SH_CAP_OLD_VA, hs_extra_ids, hs_flags_8b), "CapShadow_13")
+        cap_ptr_override[0x00F17020] = new_hl_cap_va
+        cap_ptr_override[0x00F17028] = new_sh_cap_va
 
     # 阶段 B: 扩容 White Balance (0x204, slot 0x00F16E98) 能力表 (+2: WA=12, AA=13)
     wb_flags_8b = bytes([1, 1, 0, 1, 1, 1, 1, 1])  # 与原厂非默认 WB 项完全一致（保持 AUTO=0 为唯一默认回退 2）
@@ -1561,59 +1674,65 @@ def patch_ffboot_ultimate(
     base.wr_u32(buf, C17_MENU_NODE_VA + 0x14, new_c17_val_va,  expected=C17_MENU_OLD_VAL,  desc="C17_MENU val_ptr")
     base.wr_u32(buf, C17_MENU_NODE_VA + 0x18, new_c17_disp_va, expected=C17_MENU_OLD_DISP, desc="C17_MENU disp_ptr")
 
-    # 5B. 阶段 A seg0 接入：扩容 Highlight (0x284) & Shadow (0x286) ConvTable (7->13 行) 与 8 个菜单节点
-    #     注意：保持 0..6 行在原索引位置（供 ConvTable 按行号查找兼容！），在 7..8 填占位 0x7FFFFFFE，9..14 放 6 个半档！
-    def build_hs_conv_15rows(old_conv_va: int) -> bytes:
-        rows = bytearray()
-        for i in range(7):
-            rows.extend(buf[old_conv_va + i * 16 : old_conv_va + (i + 1) * 16])
-        # 行 7, 8 为占位 (0x7FFFFFFE)，确保 UI 值 9..14 正好对应行下标 9..14！
-        for i in (7, 8):
-            rows.extend(struct.pack("<4I", 0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE))
-        for val_id, _after, _lbl, dev_s, _exif in HALF_STEP_SPECS:
-            rows.extend(struct.pack("<4I", val_id, 0x7FFFFFFE, val_id, dev_s & 0xFFFFFFFF))
-        rows.extend(struct.pack("<4I", 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF))
-        return bytes(rows)
+    # 5B. 照片高光与阴影的转换表及菜单。
+    if stock_tone:
+        tone_compat, tone_hooks = build_stock_tone_compat(seg0_cursor)
+        alloc_seg0_code(tone_compat, "STOCK_TONE_COMPAT")
+        for site, original, target, desc in tone_hooks:
+            base.wr_u32(buf, site, base.enc_b(site, target), expected=original, desc=desc)
+    else:
+        def build_hs_conv_15rows(old_conv_va: int) -> bytes:
+            rows = bytearray(buf[old_conv_va : old_conv_va + 7 * 16])
+            # 保留行号与 UI 值相同，7、8 是占位，9..14 是半档。
+            rows.extend(struct.pack("<8I", *([0x7FFFFFFE] * 8)))
+            for val_id, _after, _lbl, dev_s, _exif in HALF_STEP_SPECS:
+                rows.extend(struct.pack("<4I", val_id, 0x7FFFFFFE, val_id, dev_s & 0xFFFFFFFF))
+            rows.extend(struct.pack("<4I", 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF))
+            return bytes(rows)
 
-    new_hl_conv_va = alloc_entry2(build_hs_conv_15rows(HL_CONV_OLD_VA), "CONV_HIGHLIGHT_13")
-    new_sh_conv_va = alloc_entry2(build_hs_conv_15rows(SH_CONV_OLD_VA), "CONV_SHADOW_13")
-    base.wr_u32(buf, SEG0_CONV_INDEX_VA + HL_ITEM_ID * 4, new_hl_conv_va, expected=HL_CONV_OLD_VA, desc="Conv[0x284] HL")
-    base.wr_u32(buf, SEG0_CONV_INDEX_VA + SH_ITEM_ID * 4, new_sh_conv_va, expected=SH_CONV_OLD_VA, desc="Conv[0x286] SH")
+        new_hl_conv_va = alloc_entry2(build_hs_conv_15rows(HL_CONV_OLD_VA), "CONV_HIGHLIGHT_13")
+        new_sh_conv_va = alloc_entry2(build_hs_conv_15rows(SH_CONV_OLD_VA), "CONV_SHADOW_13")
+        base.wr_u32(buf, SEG0_CONV_INDEX_VA + HL_ITEM_ID * 4, new_hl_conv_va, expected=HL_CONV_OLD_VA, desc="Conv[0x284] HL")
+        base.wr_u32(buf, SEG0_CONV_INDEX_VA + SH_ITEM_ID * 4, new_sh_conv_va, expected=SH_CONV_OLD_VA, desc="Conv[0x286] SH")
 
-    # 扩充 6 组（8 个菜单节点）高光/阴影菜单（+4 -> +3.5 -> +3 -> ... -> -1.5 -> -2，不动视频模式 0x285/0x287）
-    def make_hs_insertions(kind: str):
-        ins = []
-        for val_id, after_id, _lbl, _dev, _exif in HALF_STEP_SPECS:
-            mid = half_step_msg_ids[val_id]
-            ico = half_step_ico_ids[val_id]
-            if kind == "hl_list":
-                w = (0, mid, 0x0611, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            elif kind == "sh_list":
-                w = (0, mid, 0x061F, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            elif kind == "hl_q":
-                w = (0x0BDB, 0, 0, 0xFF0006FB, ico, 0, 0, 0, 0, 0, 0, 0)
-            elif kind == "sh_q":
-                w = (0x0BDC, 0, 0, 0xFF0006FC, ico, 0, 0, 0, 0, 0, 0, 0)
-            else:
-                raise ValueError(kind)
-            ins.append((after_id, val_id, w))
-        return ins
+        def make_hs_insertions(kind: str):
+            ins = []
+            for val_id, after_id, _lbl, _dev, _exif in HALF_STEP_SPECS:
+                mid = half_step_msg_ids[val_id]
+                if kind == "hl_list":
+                    w = (0, mid, 0x0611, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                elif kind == "sh_list":
+                    w = (0, mid, 0x061F, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                elif kind == "hl_q":
+                    w = (0x0BDB, 0, 0, 0xFF0006FB, half_step_ico_ids[val_id], 0, 0, 0, 0, 0, 0, 0)
+                elif kind == "sh_q":
+                    w = (0x0BDC, 0, 0, 0xFF0006FC, half_step_ico_ids[val_id], 0, 0, 0, 0, 0, 0, 0)
+                else:
+                    raise ValueError(kind)
+                ins.append((after_id, val_id, w))
+            return ins
 
-    hs_menu_groups = [
-        ("HL IQ & MyMenu", [0x00F8FF20, 0x00F462E0], 0x00F3F308, 0x00F362B0, "hl_list"),
-        ("HL C1-C7 Edit",  [0x00F8A010],             0x00F94670, 0x00F4BAF0, "hl_list"),
-        ("HL Q-Menu",      [0x00F468A8],             0x00F53448, 0x00F8D3D8, "hl_q"),
-        ("SH IQ & MyMenu", [0x00F55740, 0x00F634C8], 0x00F594B0, 0x00F2D478, "sh_list"),
-        ("SH C1-C7 Edit",  [0x00F72020],             0x00F3CB80, 0x00F56478, "sh_list"),
-        ("SH Q-Menu",      [0x00F534C8],             0x00F2D1D8, 0x00F86C20, "sh_q"),
-    ]
-    for gname, desc_vas, old_val, old_disp, kind in hs_menu_groups:
-        vblob, dblob = base.expand_menu_tables(buf, old_val, old_disp, make_hs_insertions(kind))
-        n_vva = alloc_entry2(vblob, f"{gname} val")
-        n_dva = alloc_entry2(dblob, f"{gname} disp")
-        for dva in desc_vas:
-            base.wr_u32(buf, dva + 0x14, n_vva, expected=old_val,  desc=f"{gname} val_ptr")
-            base.wr_u32(buf, dva + 0x18, n_dva, expected=old_disp, desc=f"{gname} disp_ptr")
+        hs_menu_groups = [
+            ("HL IQ & MyMenu", [0x00F8FF20, 0x00F462E0], 0x00F3F308, 0x00F362B0, "hl_list"),
+            ("HL C1-C7 Edit",  [0x00F8A010],             0x00F94670, 0x00F4BAF0, "hl_list"),
+            ("SH IQ & MyMenu", [0x00F55740, 0x00F634C8], 0x00F594B0, 0x00F2D478, "sh_list"),
+            ("SH C1-C7 Edit",  [0x00F72020],             0x00F3CB80, 0x00F56478, "sh_list"),
+        ]
+        if tone_main_menu_only:
+            q_compat, q_hooks = build_q_tone_integer_stubs(seg0_cursor)
+            alloc_seg0_code(q_compat, "Q_TONE_INTEGER_STUBS")
+            for site, original, target, desc in q_hooks:
+                base.wr_u32(buf, site, base.enc_b(site, target), expected=original, desc=desc)
+        else:
+            hs_menu_groups.insert(2, ("HL Q-Menu", [HL_Q_NODE_VA], 0x00F53448, 0x00F8D3D8, "hl_q"))
+            hs_menu_groups.append(("SH Q-Menu", [SH_Q_NODE_VA], 0x00F2D1D8, 0x00F86C20, "sh_q"))
+        for gname, desc_vas, old_val, old_disp, kind in hs_menu_groups:
+            vblob, dblob = base.expand_menu_tables(buf, old_val, old_disp, make_hs_insertions(kind))
+            n_vva = alloc_entry2(vblob, f"{gname} val")
+            n_dva = alloc_entry2(dblob, f"{gname} disp")
+            for dva in desc_vas:
+                base.wr_u32(buf, dva + 0x14, n_vva, expected=old_val,  desc=f"{gname} val_ptr")
+                base.wr_u32(buf, dva + 0x18, n_dva, expected=old_disp, desc=f"{gname} disp_ptr")
 
     # 5C. 阶段 B seg0 接入：扩容 White Balance (0x204) ConvTable (12->14 行) 与全部 5 个 WB 菜单节点
     #     WA (12) / AA (13) 的 DevPara & Mode 均直接映射为 0 (原生 AUTO)，保证 50+ 系统模块 100% 原生兼容！
@@ -1726,11 +1845,13 @@ def patch_ffboot_ultimate(
     stub_still = build_still_copy_3ch_to_target(stub_still_va, stub_curve_va)
     alloc_seg1_head(stub_still, "STILL_COPY_3CH_ULTIMATE")
 
-    stub_stage_a_va = seg1_head_cursor
-    stub_stage_a, stage_a_patches = build_stage_a_half_step_stubs(stub_stage_a_va)
-    alloc_seg1_head(stub_stage_a, "STAGE_A_HALF_STEP_STUBS")
-    for pva, exp_old, tgt_va, desc in stage_a_patches:
-        base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
+    stub_stage_a_va = None
+    if not stock_tone:
+        stub_stage_a_va = seg1_head_cursor
+        stub_stage_a, stage_a_patches = build_stage_a_half_step_stubs(stub_stage_a_va)
+        alloc_seg1_head(stub_stage_a, "STAGE_A_HALF_STEP_STUBS")
+        for pva, exp_old, tgt_va, desc in stage_a_patches:
+            base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
 
     # 阶段 B 的 AWB 和 EXIF 钩子。
     stub_stage_b_va = seg1_head_cursor
@@ -1766,6 +1887,12 @@ def patch_ffboot_ultimate(
             base.wr_u32(buf, va, base.enc_ldrh_uimm(rd, 0, src_base + i * 2),
                         expected=base.enc_ldrh_uimm(rd, 0, i * 2), desc=f"LV curve_pack ch{ch_idx}[{i}]")
 
+    if standby_seconds:
+        standby_code, standby_hooks = standby.build_standby_stubs(seg1_head_cursor, standby_seconds)
+        alloc_seg1_head(standby_code, "SHOOTING_STANDBY_STUBS")
+        for va, old, target, desc in standby_hooks:
+            base.wr_u32(buf, va, base.enc_b(va, target, link=True), expected=old, desc=desc)
+
     ffboot_out.parent.mkdir(parents=True, exist_ok=True)
     ffboot_out.write_bytes(buf)
 
@@ -1774,6 +1901,7 @@ def patch_ffboot_ultimate(
         "output_size": len(buf),
         "total_icons": total_icons,
         "experimental_films": [f["title"] for f in extra_films],
+        "standby_seconds": standby_seconds,
         "max_ico_id": hex(0xFF000000 | max_ico_id),
         "max_msg_id": hex(max_msg_id),
         "gvff_free_bytes": base.GVFF_CAVE_END - gvff_cursor,
@@ -1799,7 +1927,7 @@ def patch_ffboot_ultimate(
             },
         },
         "stage_a": {
-            "stub_va": hex(stub_stage_a_va),
+            "stub_va": hex(stub_stage_a_va) if stub_stage_a_va is not None else None,
             "half_step_ico_ids": {str(k): hex(v) for k, v in half_step_ico_ids.items()},
             "half_step_msg_ids": {str(k): hex(v) for k, v in half_step_msg_ids.items()},
         },
@@ -1841,6 +1969,12 @@ def main() -> None:
     parser.add_argument("--gfx-dat", type=Path, default=SCRIPT_DIR / "GXUP0001.DAT")
     parser.add_argument("--en", action="store_true", help="使用英文菜单文案（默认简体中文）")
     parser.add_argument("--config-json", type=Path, default=None, help="可选：自定义调色参数 JSON")
+    parser.add_argument("--standby-seconds", type=int, choices=(0, *standby.TIMEOUTS), default=0,
+                        help="实验性拍摄熄屏待机时间（默认关闭）")
+    tone_group = parser.add_mutually_exclusive_group()
+    tone_group.add_argument("--stock-tone", action="store_true", help="使用原厂整数档高光和阴影，兼容旧版半档设置")
+    tone_group.add_argument("--tone-main-menu-only", action="store_true",
+                            help="保留主菜单及 C1–C7 的半档高光与阴影，Q 使用整数档")
     parser.add_argument("--export-json", type=Path, default=None, help="导出完整可调参 JSON")
     args = parser.parse_args()
 
@@ -1848,16 +1982,23 @@ def main() -> None:
     if args.export_json is not None:
         export_ultimate_config(args.gfx_dat, args.export_json, use_chinese=use_cn)
 
-    info = patch_ffboot_ultimate(args.ffboot_in, args.gfx_dat, args.output, use_chinese=use_cn, config_override=args.config_json)
+    info = patch_ffboot_ultimate(args.ffboot_in, args.gfx_dat, args.output, use_chinese=use_cn,
+                                config_override=args.config_json, standby_seconds=args.standby_seconds,
+                                stock_tone=args.stock_tone, tone_main_menu_only=args.tone_main_menu_only)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
-    print(f"X-H1 2.15 Ultimate（{film_count} 款胶片 + 彩色铬蓝 + 0.5 档高光阴影 + 双优先 AWB）构建成功")
+    tone = "原厂整数档" if args.stock_tone else "0.5 档"
+    print(f"X-H1 2.15 Ultimate（{film_count} 款胶片 + 彩色铬蓝 + {tone}高光阴影 + 双优先 AWB）构建成功")
     if info["experimental_films"]:
         print("  实验胶片     " + " / ".join(info["experimental_films"]))
+    if info["standby_seconds"]:
+        print(f"  拍摄熄屏待机 {info['standby_seconds']} 秒（真机测试版）")
+    if args.tone_main_menu_only:
+        print("  半档入口     图像质量菜单与 C1–C7，Q 菜单采用原厂整数档")
     print(f"  输出镜像     : {args.output} ({info['output_size']:,} B)")
     print(f"  SHA-256      : {info['output_sha256']}")
     print(f"  GVFF 图标    : {info['total_icons']} 个（上限 {info['max_ico_id']}）")
-    print(f"  MSG_EXT 文案 : 上限 {info['max_msg_id']}（{film_count - 16} 款扩展胶片、色彩效果、彩色铬蓝、半档、双优先 AWB）")
+    print(f"  MSG_EXT 文案 : 上限 {info['max_msg_id']}")
     print(f"  空间余量     : GVFF={info['gvff_free_bytes']:,}B | Entry2={info['entry2_free_bytes']:,}B | "
           f"seg0={info['seg0_code_free_bytes']:,}B | seg1_head={info['seg1_head_free_bytes']:,}B | seg1_ro={info['seg1_ro_free_bytes']:,}B")
     print(f"  Stage C 坐标 : {json.dumps(info['stage_c'], ensure_ascii=False)}")

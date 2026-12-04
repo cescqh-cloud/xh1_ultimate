@@ -1,6 +1,6 @@
 # Fujifilm X-H1 (Ver. 2.15) Ultimate 增强固件
 
-适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 的 SD 卡双启动运行。默认构建提供 20 款胶片模拟、色彩效果与彩色铬蓝、0.5 档高光/阴影和双优先自动白平衡。实验配置再加入 **FORTE CHROME** 与 **PORTRA 400** 两个独立照片模式，共 22 款。
+适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 的 SD 卡双启动运行。默认补丁提供 20 款胶片模拟、色彩效果与彩色铬蓝、0.5 档高光/阴影和双优先自动白平衡。22 档发布包加入 **FORTE CHROME** 与 **PORTRA 400** 两个独立照片模式，并提供 30 秒熄屏待机。使用 [构建指南](BUILD.md) 中的 `build_sd.py` 生成 22 档启动文件。
 
 ---
 
@@ -70,16 +70,23 @@ python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
   -o sd_ultimate/ffboot.bin \
   --gfx-dat path/to/GXUP0001.DAT --config-json xh1_ultimate_config.json
 
-# 22 档实验构建，输出到独立目录
+# 22 档发布版，图像质量菜单与 C1–C7 使用半档
 python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
   -o sd_ultimate_22/ffboot.bin \
-  --gfx-dat path/to/GXUP0001.DAT --config-json xh1_ultimate_22_experimental.json
+  --gfx-dat path/to/GXUP0001.DAT --config-json xh1_ultimate_22_experimental.json \
+  --tone-main-menu-only --standby-seconds 30
 
 # 如需英文菜单
 python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
   -o sd_ultimate/ffboot.bin \
   --gfx-dat path/to/GXUP0001.DAT --config-json xh1_ultimate_config.json --en
 ```
+
+22 档发布版针对旧版 Q 菜单调高光或阴影卡死做了隔离。在图像质量菜单和 C1–C7 中可使用全部半档。Q 菜单使用原厂整数档图标和选项，打开 Q 仅近似显示当前半档，主动拨轮改档会选择整数档。真机需确认卡死是否消失。
+
+验证这个构建时也给 `verify_ultimate_all.py` 加上这两个参数，再用 `python scripts/verify_main_tone.py --orig path/to/orig_ffboot.bin --out sd_ultimate_22/ffboot.bin` 执行半档曲线、菜单和 Q 拨轮的 ARM 检查。
+
+也可使用 `--stock-tone` 构建全整数档的诊断镜像。该选项会将旧版已保存的半档按靠近零的整数档使用，使用 `verify_stock_tone.py` 可检查兼容读写。
 
 ### 3. 自定义色彩 / 彩色铬蓝 / WA-AA 参数微调
 
@@ -97,7 +104,8 @@ python scripts/verify_ultimate_all.py \
   --orig path/to/orig_ffboot.bin \
   --out sd_ultimate_22/ffboot.bin \
   --gfx-dat path/to/GXUP0001.DAT \
-  --config xh1_ultimate_22_experimental.json
+  --config xh1_ultimate_22_experimental.json \
+  --tone-main-menu-only --standby-seconds 30
 
 python -m pip install unicorn
 python scripts/verify_extra_films.py \

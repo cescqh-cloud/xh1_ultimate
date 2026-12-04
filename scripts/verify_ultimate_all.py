@@ -21,10 +21,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import fw_tools as ft  # noqa: E402
 import patch_xh1_film_suite as base  # noqa: E402
+import patch_xh1_standby as standby  # noqa: E402
 import patch_xh1_ultimate as ult  # noqa: E402
 
 
-def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_json: Path | None) -> None:
+def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_json: Path | None,
+               standby_seconds: int = 0, stock_tone: bool = False,
+               tone_main_menu_only: bool = False) -> None:
     orig = orig_path.read_bytes()
     out = out_path.read_bytes()
     assert len(orig) == len(out), "镜像长度异常！"
@@ -47,15 +50,15 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
                 assert m[r * 3] + m[r * 3 + 1] + m[r * 3 + 2] == 1024, f"白点守恒破坏: cce={cce}, ccf={ccf}"
     print("[2] Stage C 3x3 正交矩阵全 9 组合白点守恒 (中性灰 0.0000 零色偏) PASSED")
 
-    # 2. Stage A 13 档高光/阴影 ConvTable & 8 菜单节点 & 5 seg1 钩子校验
-    for iid, name in ((ult.HL_ITEM_ID, "Highlight"), (ult.SH_ITEM_ID, "Shadow")):
-        cva = struct.unpack_from("<I", out, ult.SEG0_CONV_INDEX_VA + iid * 4)[0]
-        devs = [struct.unpack_from("<i", out, cva + (9 + k) * 16 + 12)[0] for k in range(6)]
-        assert devs == [35, 25, 15, 5, -5, -15], f"{name} half-step DevPara 异常: {devs}"
-    for vid_id in (0x285, 0x287):
-        assert struct.unpack_from("<I", orig, ult.SEG0_CONV_INDEX_VA + vid_id * 4)[0] == struct.unpack_from(
-            "<I", out, ult.SEG0_CONV_INDEX_VA + vid_id * 4
-        )[0], f"视频模式 {vid_id:#x} 被意外修改！"
+    # 2. 高光、阴影转换表和原厂曲线、setter、EXIF 入口
+    for item in (ult.HL_ITEM_ID, ult.SH_ITEM_ID, 0x285, 0x287):
+        index = ult.SEG0_CONV_INDEX_VA + item * 4
+        cva = struct.unpack_from("<I", out, index)[0]
+        if stock_tone or item in (0x285, 0x287):
+            assert out[index:index + 4] == orig[index:index + 4], f"{item:#x} 应使用原厂档位转换表"
+        else:
+            devs = [struct.unpack_from("<i", out, cva + (9 + k) * 16 + 12)[0] for k in range(6)]
+            assert devs == [35, 25, 15, 5, -5, -15], f"{item:#x} 半档 DevPara 异常: {devs}"
     for va in (
         ult.XH1_TONE_CURVE_LOAD_VA,
         ult.XH1_HL_SET_DEFAULT_VA,
@@ -63,8 +66,11 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
         ult.XH1_HL_EXIF_DEFAULT_VA,
         ult.XH1_SH_EXIF_DEFAULT_VA,
     ):
-        assert (struct.unpack_from("<I", out, va)[0] & 0xFF000000) == 0xEA000000
-    print("[3] Stage A 13 档高光/阴影 ConvTable、视频模式隔离与 5 处 seg1 钩子 PASSED")
+        if stock_tone:
+            assert out[va:va + 4] == orig[va:va + 4], f"{va:#x} 应使用原厂色调代码"
+        else:
+            assert (struct.unpack_from("<I", out, va)[0] & 0xFF000000) == 0xEA000000
+    print("[3] 高光、阴影档位转换与 seg1 色调入口通过")
 
     # 3. Stage B AWB WA/AA 钩子反汇编 + 物理色温点仿真 + 5 个 WB 菜单节点
     for va, name in ((ult.XH1_AWB_OUT_HOOK_VA, "AWB_OUT"), (ult.XH1_EXIF_WB_DEFAULT_VA, "EXIF_WB")):
@@ -129,7 +135,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
     icon_limit = base.rd_u32(out, base.ICO_EXT_MAX_REFS[0])
     last_icon_id = ((icon_limit >> 4) & 0xF000) | (icon_limit & 0xFFF)
     icon_count = last_icon_id - 0x0BBB
-    assert icon_count in (30, 40)
+    assert icon_count in ((24, 34) if stock_tone or tone_main_menu_only else (30, 40))
     for idx in range(1, icon_count + 1):
         wh, fl, ptr = struct.unpack_from("<III", out, ult.NEW_ICO_EXT_VA + idx * 12)
         assert out[ptr : ptr + 4] == b"GVFF"
@@ -162,6 +168,10 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
                     str(gfx_dat),
                     "--config-json",
                     str(config_json),
+                    "--standby-seconds",
+                    str(standby_seconds),
+                    *(["--stock-tone"] if stock_tone else []),
+                    *(["--tone-main-menu-only"] if tone_main_menu_only else []),
                 ],
                 check=True,
                 capture_output=True,
@@ -179,8 +189,14 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True, help="补丁后 ffboot.bin")
     ap.add_argument("--gfx-dat", type=Path, default=None, help="可选：GFX 50S 4.52 GXUP0001.DAT（用于 JSON 回环重建检验）")
     ap.add_argument("--config", type=Path, default=None, help="可选：xh1_ultimate_config.json")
+    ap.add_argument("--standby-seconds", type=int, choices=(0, *standby.TIMEOUTS), default=0,
+                    help="传入构建时使用的拍摄待机时间")
+    tone_group = ap.add_mutually_exclusive_group()
+    tone_group.add_argument("--stock-tone", action="store_true", help="校验原厂整数档高光、阴影的构建")
+    tone_group.add_argument("--tone-main-menu-only", action="store_true", help="校验主菜单保留半档的构建")
     args = ap.parse_args()
-    verify_all(args.orig, args.out, args.gfx_dat, args.config)
+    verify_all(args.orig, args.out, args.gfx_dat, args.config, args.standby_seconds,
+               args.stock_tone, args.tone_main_menu_only)
 
 
 if __name__ == "__main__":
