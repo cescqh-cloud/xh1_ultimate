@@ -52,7 +52,7 @@ def convert(cpu, item, value, field_in, field_out):
     })
 
 
-def test_menu_values(image, films):
+def test_menu_values(image, films, reala_ui):
     extra_ids = {film["ui_id"] for film in films}
     for node in (*STILL_MENU_NODES, *MOVIE_MENU_NODES):
         values, display = struct.unpack_from("<II", image, node + 0x14)
@@ -65,22 +65,98 @@ def test_menu_values(image, films):
             rows.append((value, child))
         else:
             raise AssertionError(f"胶片菜单 {node:#x} 缺少结束行")
+        assert len(rows) == len({value for value, _ in rows}), f"胶片菜单 {node:#x} 重复使用同一个界面编号"
+        assert rows.count((reala_ui, 0)) == 1, f"胶片菜单 {node:#x} 缺少独立的 RA"
         for film in films:
             matches = rows.count((film["ui_id"], 0))
             assert matches == int(node in STILL_MENU_NODES), (hex(node), film["key"], matches)
         if node in (0xF87798, 0xF86C00, 0xF2AE80, 0xF67D18):
-            assert len(rows) == len(set(value for value, _ in rows)) == 22
+            assert len(rows) == 22
         elif node in MOVIE_MENU_NODES:
             assert all(value not in extra_ids for value, _ in rows)
 
 
+def test_fx_blue(cpu):
+    # 也覆盖 JSON 中自定义蓝曲线的情况，默认蓝曲线为全零。
+    blue_curves_va = ultimate.SEG1_RO_CAVE_START + 40 + 40 + 112
+    cpu.mem_write(blue_curves_va, struct.pack("<56h", *([0] + [-8] * 26 + [0] + [0] + [-16] * 26 + [0])))
+    settings = ultimate.NVRAM_MAIN_BASE + ultimate.CCE_MAIN_OFF
+    matrix_va = FRAME - 0x6C
+    identity = struct.pack("<9q", 1024, 0, 0, 0, 1024, 0, 0, 0, 1024)
+
+    def parameters(cce, blue):
+        cpu.mem_write(settings, bytes((cce, blue)))
+        cpu.mem_write(matrix_va, identity)
+        run(cpu, base.XH1_MATRIX_HOOK_VA, stop=base.XH1_MATRIX_HOOK_VA + 4, regs={UC_ARM_REG_R5: CONTEXT})
+        run(cpu, 0x01754C24, stop=0x01754C28, regs={
+            UC_ARM_REG_R0: CONTEXT, UC_ARM_REG_R1: CURVES,
+            UC_ARM_REG_R2: CURVES + 168, UC_ARM_REG_R3: CURVES + 170,
+        })
+        run(cpu, base.XH1_STILL_CURVE_COPY_VA, regs={UC_ARM_REG_R0: CONTEXT, UC_ARM_REG_R1: PARAMS})
+        live = bytes(cpu.mem_read(CURVES, 168))
+        still = b"".join(cpu.mem_read(PARAMS + offset, 56) for offset in (0x4A, 0x86, 0xC2))
+        assert live == still
+        return bytes(cpu.mem_read(matrix_va, 72)), live
+
+    for ui, name in ((14, "CLASSIC CHROME"), (13, "PRO Neg. Hi"), (12, "PRO Neg. Std"), (0, "PROVIA")):
+        cpu.mem_write(CONTEXT, bytes(0x200))
+        cpu.mem_write(CONTEXT + 0x51, b"\x01")
+        mode = convert(cpu, 0x264, ui, 0, 3)
+        run(cpu, base.XH1_MODE_JUMP_VA, regs={
+            UC_ARM_REG_R0: CONTEXT + base.CTX_PRESET_OFF, UC_ARM_REG_R1: mode,
+        })
+        off = parameters(0, 0)
+        weak = parameters(0, 1)
+        strong = parameters(0, 2)
+        if ui in (14, 13):
+            assert off == weak == strong, f"{name} 开启 FX Blue 后改变了色彩参数"
+            cce = parameters(2, 0)
+            assert cce != off and parameters(2, 2) == cce, f"{name} 应保留色彩效果"
+        else:
+            assert all(a != b and b != c for a, b, c in zip(off, weak, strong)), f"{name} 应保留 FX Blue 两档"
+    print("CC / NH 蓝色增强旁路，普通色彩效果和 PROVIA / PRO Neg. Std 蓝色增强通过")
+
+
+def test_saved_reala(cpu, reala_ui):
+    settings = [(0x264, 7, 0x293)]  # 当前胶片
+    settings.extend((0x264, slot, 0xF51 + slot * 0x100) for slot in range(7))
+    settings.extend((0x26C + index, 7, 0x299 + index) for index in range(6))
+    for bank in (0, 1):
+        for item, slot, offset in settings:
+            address = ultimate.NVRAM_MAIN_BASE + bank * ultimate.NVRAM_BANK_STRIDE + offset
+            for saved, expected in ((16, reala_ui), (17, 17), (reala_ui, reala_ui)):
+                value = bytes([saved])
+                cpu.mem_write(address, value)
+                restored = run(cpu, 0x00C06810, regs={UC_ARM_REG_R0: item, UC_ARM_REG_R1: bank, UC_ARM_REG_R3: slot})
+                assert restored == expected, (hex(item), bank, slot, saved, restored, expected)
+                assert cpu.mem_read(address, 1) == value, "读取胶片设置时不应改写 NVRAM"
+    print("旧版 RA 在当前设置、C1–C7 和胶片包围中按新编号读取")
+
+
 def verify(image, films):
-    test_menu_values(image, films)
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.mem_map(0x1000, ((len(image) + 0xFFF) & ~0xFFF) - 0x1000)
     cpu.mem_write(0x1000, image[0x1000:])
     cpu.mem_map(RAM, 0x10000)
     cpu.mem_write(ultimate.NVRAM_MAIN_BASE + ultimate.CCE_MAIN_OFF, b"\0\0")
+
+    # ACROS 的原厂父菜单仍用 16。旧版 RA 保存的 BKUP 和 MODE 22 应恢复为独立项目。
+    reala_ui = convert(cpu, 0x264, 22, 3, 0)
+    test_menu_values(image, films, reala_ui)
+    for item in (*base.FILM_MAIN_CONV_ITEMS, *base.FILM_BKT_CONV_ITEMS):
+        assert convert(cpu, item, 16, 0, 3) == 0
+        assert reala_ui not in (0, 16, 17, 18, 19, 20)
+        assert convert(cpu, item, 22, 3, 0) == reala_ui
+        assert convert(cpu, item, 22, 1, 0) == reala_ui
+        assert convert(cpu, item, reala_ui, 0, 3) == 22
+
+    def q_icon(value):
+        return run(cpu, 0x0157AA80, regs={
+            UC_ARM_REG_R0: 3, UC_ARM_REG_R1: 0x264, UC_ARM_REG_R2: value, UC_ARM_REG_R3: 4,
+        })
+
+    assert q_icon(17) == 0xFF0006EF  # 原厂 ACROS 图标
+    assert q_icon(reala_ui) > 0xFF000BBB  # 扩展 RA 图标
 
     # 模拟原厂单通道曲线调用的输入输出。扩展分支须覆盖三个完整通道。
     base_curve = struct.pack("<28H", *([17] * 28))
@@ -96,7 +172,7 @@ def verify(image, films):
     for index, film in enumerate(films, 1):
         ui = film["ui_id"]
         mode = film["mode_id"]
-        for item in (*ultimate.FILM_MAIN_CONV_ITEMS, *ultimate.FILM_BKT_CONV_ITEMS):
+        for item in (*base.FILM_MAIN_CONV_ITEMS, *base.FILM_BKT_CONV_ITEMS):
             assert convert(cpu, item, ui, 0, 3) == mode
             assert convert(cpu, item, mode, 3, 0) == ui
             assert convert(cpu, item, ui, 0, 1) == film["bkup_id"]
@@ -145,6 +221,8 @@ def verify(image, films):
     assert cpu.mem_read(CONTEXT + base.CTX_CUSTOM_SLOT_OFF, 1)[0] == 0
     assert cpu.mem_read(CONTEXT + base.CTX_PRESET_OFF, 1)[0] == 9  # ETERNA
     print("Q 菜单及三组胶片包围列表各有 22 个选项，原厂 ETERNA 回退检查通过")
+    test_fx_blue(cpu)
+    test_saved_reala(cpu, reala_ui)
 
 
 def main():

@@ -1,6 +1,10 @@
 # Fujifilm X-H1 (Ver. 2.15) Ultimate 增强固件
 
-适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 的 SD 卡双启动运行。默认补丁提供 20 款胶片模拟、色彩效果与彩色铬蓝、0.5 档高光/阴影和双优先自动白平衡。22 档发布包加入 **FORTE CHROME** 与 **PORTRA 400** 两个独立照片模式，并提供 30 秒熄屏待机。使用 [构建指南](BUILD.md) 中的 `build_sd.py` 生成 22 档启动文件。
+适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.2 发布包提供 22 款照片胶片模拟、色彩效果与彩色铬蓝、主菜单半档高光和阴影、双优先自动白平衡，以及 30 秒熄屏待机。
+
+[下载 v1.1.2 SD 固件包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.2/X-H1_2.15_Ultimate_22Film_v1.1.2_SD_Test.zip) · [下载构建工具](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.2/X-H1_2.15_Ultimate_22Film_v1.1.2_Builder.zip) · [SD 卡使用教程](#sd-卡使用教程) · [发布说明](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.2)
+
+v1.1.2 分开了 Q 菜单的 REALA ACE 和 ACROS，兼容旧版保存的 RA 配方。CLASSIC CHROME 和 PRO Neg. Hi 会跳过彩色铬蓝，避免旧版全局矩阵引入的偏色。[更新日志](CHANGELOG.md)
 
 ---
 
@@ -10,8 +14,8 @@
 | --- | --- | --- |
 | **Base：20 款独立胶片模拟** | 保留全部原厂 16 款，独立新增 **Classic Neg. (NC)**、**ETERNA Bleach Bypass (EB)**、**Nostalgic Neg. (NN)**、**REALA ACE (RA)** | Liveview / 直出 / 机内 RAW / 胶片包围全支持；20 个官方风 GVFF 矢量图标 + 简体中文标题与简介 + 官方 EXIF `0x1401` (`0x800..0xB00`) |
 | **22 款胶片实验配置** | 独立新增 **FORTE CHROME (FC)** 和 **PORTRA 400 (P4)** | 照片 Q 菜单与三组胶片包围各有 22 项。模式映射、成像参数和 RAW 冲图转换已通过离线 ARM 验证，真机和直出色彩待测 |
-| **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** 3×3 正交实时硬件 ISP | Liveview + 直出同步生效，黑白 / ACROS 自动跳过；白点严格守恒 3×3 矩阵增量（灰卡 `0.0000` 零偏色）；接入 IQ 主菜单与 C1–C7 编辑菜单，独立 NVRAM 持久化与复位归零 |
-| **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | 实时 50/50 混合相邻原厂 22 点曲线，自动覆盖全部 20 款胶片（Liveview / 直出 / 机内 RAW）；6 个 `80×48` Q 菜单矢量数字图标；隔离视频模式（`0x285/0x287` 不动）；官方 EXIF `0x1040/0x1041` (`±8`) |
+| **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项设置均接入图像质量菜单和 C1–C7，支持独立保存与复位 |
+| **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | 22 档发布包在图像质量菜单和 C1–C7 使用半档，Q 拨轮使用整数档。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
 | **Stage B：双优先自动白平衡** | 新增 **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** | 100% 保留单机出厂 EEPROM 白平衡校准；Liveview / S1 半按锁定 / 直出 / RAF 同步生效；日光/阴天自动直通原厂，仅暖光区平滑介入（G 通道守恒防偏绿/品红）；支持叠加原厂 WB R/B 偏移微调网格；4 个 `80×48` & `36×36` 矢量图标 + 5 处 WB 菜单 + 官方 EXIF `0x1002` (`0x0001/0x0002`) |
 | **全参数 JSON 微调** | 所有自定义胶片色调、彩色铬蓝力度、WA/AA 暖光拐点与强度均暴露在 `xh1_ultimate_config.json` | 改完 JSON 一条命令 1 秒重编，无需懂汇编即可按个人审美调出专属直出配方 |
 
@@ -21,7 +25,7 @@
 
 ## 胶片滤镜的原理
 
-22 档包含原厂 16 款和独立新增的 6 款。选中新增胶片后，固件按模式编号读取对应的矩阵和曲线，交给 X-H1 原有的成像管线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射](patch_xh1_film_suite.py#L855) · [参数接入](patch_xh1_ultimate.py#L1863)
+22 档包含原厂 16 款和独立新增的 6 款。选中新增胶片后，固件按模式编号读取对应的矩阵和曲线，交给 X-H1 原有的成像管线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射](patch_xh1_film_suite.py#L929) · [参数接入](patch_xh1_ultimate.py#L1840)
 
 - **3×3 色彩矩阵（`matrix_q10`）** 用 9 个系数重新混合红、绿、蓝通道，改变色相和饱和度。系数采用 Q10 定点格式，`1024` 代表 `1.0`。
 - **RGB 三通道曲线（`curves_rgb`）** 为每个通道保存 28 个控制点，可分别调整暗部、中间调和高光的反差与色彩倾向。
@@ -30,8 +34,8 @@
 
 ### 六款新增胶片的参数来源
 
-- **Classic Neg.** 采用 GFX 50S 4.52 固件中的三条原厂 `SUPERIA` 曲线，搭配项目为 X-H1 配置的色彩矩阵。[曲线提取](patch_xh1_film_suite.py#L390)
-- **ETERNA Bleach Bypass、Nostalgic Neg.、REALA ACE** 以 X-H1 原有胶片曲线为基础，混合曲线并调整各通道的阶调，同时为每款配置独立矩阵，近似目标风格。[基线调色](patch_xh1_film_suite.py#L156)
+- **Classic Neg.** 采用 GFX 50S 4.52 固件中的三条原厂 `SUPERIA` 曲线，搭配项目为 X-H1 配置的色彩矩阵。[曲线提取](patch_xh1_film_suite.py#L395)
+- **ETERNA Bleach Bypass、Nostalgic Neg.、REALA ACE** 以 X-H1 原有胶片曲线为基础，混合曲线并调整各通道的阶调，同时为每款配置独立矩阵，近似目标风格。[基线调色](patch_xh1_film_suite.py#L163)
 - **FORTE CHROME** 从两组 X-T6 的 PROVIA / FORTE CHROME 同场景实拍拟合。两组交叉留样的平均 ΔE00 为 2.41 和 4.66，其中一组的部分高饱和颜色偏差较大。[CameraLabs 实拍对照](https://www.cameralabs.com/fujifilm-x-t6-review/)
 - **PORTRA 400** 在电脑上采样 Andrea Volpato 的 Spektrafilm Kodak Portra 400 负片和 Kodak Portra Endura 相纸模型，再从模拟结果拟合机内矩阵和曲线。独立 RGB 样本的平均 ΔE00 为 3.59。衍生参数按 CC BY-SA 4.0 提供。[模型来源](https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc) · [许可](docs/spektrafilm/SPEKTRAFILM_LICENSE.txt) · [衍生变更](docs/spektrafilm/CHANGELOG.txt)
 
@@ -60,20 +64,48 @@ xh1_ultimate/
 └── JOURNEY.md                   # 完整逆向、排雷与开发心路历程
 ```
 
-GitHub 提供构建脚本、调色参数和验证工具。SD 启动文件在本地使用 Fujifilm 固件和 FujiMod Recovery 生成。[FujiMod Recovery](https://fujimod.com/recovery/)
-
 ---
 
-## 快速构建与使用指南
+## SD 卡使用教程
 
-### 1. 环境准备
+### 方式一　直接使用发布包
 
-- Python **3.10+**。构建和基础验收使用标准库，22 档 ARM 验证另外使用 Unicorn。
-- 准备两份富士官方文件放在工作目录（不提交到 Git）：
-  1. **原版 X-H1 Ver. 2.15 `ffboot.bin`**（通过 FujiMod 双启动工具链从官方 `FWUP0015.DAT` 解出，大小 `51,232,768 B`）。
-  2. **官方 GFX 50S Ver. 4.52 `GXUP0001.DAT`**（用于合法提取原生 Classic Neg. 曲线与 5 个官方 GVFF 图标容器模板）。
+1. 下载并解压 v1.1.2 SD 固件包，取出 `ffsys.bin` 和 `ffboot.bin`。压缩包中的 `SHA256SUMS.txt` 可用于核对文件。[下载 SD 固件包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.2/X-H1_2.15_Ultimate_22Film_v1.1.2_SD_Test.zip)
+2. 准备一张 **FAT32、MBR** 的测试 SD 卡。若需格式化，先备份卡里的照片和其他文件。已有能用 FujiMod 启动的测试卡可直接复用。
+3. 把两份 `.bin` 文件一起复制到 SD 卡最外层，再按下面的机身步骤开机。若只收到单独的 `ffboot.bin`，先按方式二的第 2 步生成同机型 2.15 的 `ffsys.bin`。
 
-### 2. 一键构建全能版 `ffboot.bin`
+### 方式二　自己生成
+
+1. 安装 **Python 3.10 或更新版本**，解压构建工具包，进入含 `build_sd.py` 的目录。[下载构建工具](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.2/X-H1_2.15_Ultimate_22Film_v1.1.2_Builder.zip)
+2. 取得 X-H1 2.15 官方固件 `FWUP0015.DAT`，在 FujiMod Recovery 中选择该文件。把页面生成的原版 `ffsys.bin` 和 `ffboot.bin` 下载到电脑上的同一目录，例如 `stock_sd`。完成这一步即可开始构建。[X-H1 2.15 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-h1/) · [FujiMod Recovery](https://fujimod.com/recovery/)
+3. 下载 **GFX 50S 4.52** 的 `GXUP0001.DAT`，放到 `build_sd.py` 同一目录供脚本提取色彩资源。[GFX 50S 4.52 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/gfx-50s/)
+4. 执行下方命令。如果输入文件保存在其他位置，将参数换成对应路径。`sd_build` 是新建的输出目录。
+
+```sh
+python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build"
+```
+
+把 `sd_build` 中的 `ffsys.bin` 和 `ffboot.bin` 一起复制到 FAT32 测试卡最外层。原版文件的校验值和详细构建参数见 [构建指南](BUILD.md)。
+
+### 从测试卡启动和返回原厂
+
+1. 相机关机，拔掉 USB 连接线，插入测试 SD 卡。卡根目录应能直接看到 `ffsys.bin` 和 `ffboot.bin`。
+2. **按住后指令拨盘和机顶副 LCD 显示屏背光按钮，同时将电源开关拨到 ON**。后指令拨盘需要往里按下。[FujiMod 的 X-H1 启动按键](https://github.com/justjake/fujimod/blob/f10731754c03ee7ddfe2aa751c7b8d1907c86b92/catalog/bodies/xh1/controls.json)
+3. 进入照片取景后，打开 **MENU/OK → 图像质量设置 → 胶片模拟**。看到 REALA ACE、FORTE CHROME 和 PORTRA 400，即可确认已从测试卡启动。
+4. 要回到机身原厂固件，正常关机后取出测试卡，再正常开机。完整关机后若要再次使用增强版，重新按第 2 步从卡启动。
+
+### 机内功能位置
+
+- **胶片模拟**可从照片 Q 菜单或图像质量菜单选择。v1.1.2 能识别旧版 C1–C7 中保存的 RA。
+- **半档高光、阴影**在图像质量菜单和 C1–C7 中调整。打开 Q 时，已选半档显示为靠近零的整数图标，实际拍摄继续使用半档。用 Q 拨轮改档会选中整数档。高光或阴影不可选时，检查「D范围优先级」是否为「关」。[X-H1 图像质量菜单](https://fujifilm-dsc.com/zhs/manual/x-h1/menu_shooting/image_quality_setting/index.html)
+- **30 秒熄屏待机**用于普通照片模式。可将「电源管理 → 自动关机」设为「关」测试待机，熄屏后半按快门唤醒。[X-H1 电源管理](https://fujifilm-dsc.com/en/manual/x-h1/menu_setup/power_management/index.html)
+- **彩色铬蓝**对 CLASSIC CHROME（CC）和 PRO Neg. Hi（NH）的强、弱档均按关闭处理。
+
+本版通过了离线 ARM 回归。Q 菜单的真机显示、实际直出和待机唤醒待实机复测。
+
+## 高级构建与验证
+
+### 单独构建 `ffboot.bin`
 
 ```bash
 # 默认 20 档，简体中文菜单
@@ -93,22 +125,18 @@ python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
   --gfx-dat path/to/GXUP0001.DAT --config-json xh1_ultimate_config.json --en
 ```
 
-22 档发布版针对旧版 Q 菜单调高光或阴影卡死做了隔离。在图像质量菜单和 C1–C7 中可使用全部半档。Q 菜单使用原厂整数档图标和选项，打开 Q 仅近似显示当前半档，主动拨轮改档会选择整数档。真机需确认卡死是否消失。
+搭配 FujiMod Recovery 为 X-H1 2.15 生成的原版 `ffsys.bin` 使用。可用 `--stock-tone` 构建全整数档的诊断镜像，旧版已保存的半档会按靠近零的整数档读取。`verify_stock_tone.py` 可检查兼容读写。
 
-验证这个构建时也给 `verify_ultimate_all.py` 加上这两个参数，再用 `python scripts/verify_main_tone.py --orig path/to/orig_ffboot.bin --out sd_ultimate_22/ffboot.bin` 执行半档曲线、菜单和 Q 拨轮的 ARM 检查。
-
-也可使用 `--stock-tone` 构建全整数档的诊断镜像。该选项会将旧版已保存的半档按靠近零的整数档使用，使用 `verify_stock_tone.py` 可检查兼容读写。
-
-### 3. 自定义色彩 / 彩色铬蓝 / WA-AA 参数微调
+### 自定义色彩、彩色铬蓝和白平衡
 
 编辑 [xh1_ultimate_config.json](xh1_ultimate_config.json)：
 - `films.{NC,EB,NN,RA}`：调整 3×3 Q10 色彩矩阵与 28 点 RGB 阶调曲线；
-- `stage_c.{cce,ccfxb}`：调整色彩效果与彩色铬蓝的强/弱矩阵增量（程序会自动强校验每行之和 = 0，确保白点严格守恒不偏色）；
+- `stage_c.{cce,ccfxb}` 保存色彩效果与彩色铬蓝的强、弱档参数。矩阵增量每行之和为 0，保持三个输入通道相等时的矩阵输出。
 - `stage_b`：调整 `onset_ratio_q8`（暖光启动色温阈值）、`slope_q8`（暖光爬升斜率）及 `wa_r_delta_q10 / wa_b_delta_q10 / aa_r_delta_q10 / aa_b_delta_q10`（白色优先 / 氛围优先满档力度）。
 
 实验版编辑 [xh1_ultimate_22_experimental.json](xh1_ultimate_22_experimental.json) 的 `extra_films.FC` 和 `extra_films.P4`，修改后用对应构建命令重编。
 
-### 4. 运行离线全维度验收
+### 运行离线验收
 
 ```bash
 python scripts/verify_ultimate_all.py \
@@ -122,15 +150,11 @@ python -m pip install unicorn
 python scripts/verify_extra_films.py \
   --out sd_ultimate_22/ffboot.bin \
   --config xh1_ultimate_22_experimental.json
+python scripts/verify_main_tone.py --orig path/to/orig_ffboot.bin --out sd_ultimate_22/ffboot.bin
+python scripts/verify_shooting_standby.py sd_ultimate_22/ffboot.bin --seconds 30
 ```
 
-基础验收会重新构建镜像并比对 SHA-256。实验版通过了 40 个 GVFF 图标往返解析和两款新模式的 ARM 测试。默认 20 档可用同一基础验收脚本，传入对应的镜像和配置。
-
-### 5. SD 卡双启动部署与回退
-
-1. 在 FujiMod Recovery 里选择 X-H1 2.15 的原厂固件，生成启动文件并查看对应机身的 SD 启动操作。[FujiMod Recovery](https://fujimod.com/recovery/)
-2. 保留生成的 `ffsys.bin`，将所选构建的 `ffboot.bin` 与它放在测试卡根目录。此镜像用于 SD 卡双启动。机身固件更新使用 Fujifilm 官方 `.DAT`。
-3. 按 FujiMod 给出的方式开机。关机取出测试卡后，常规开机进入机身固件。
+基础验收会重新构建镜像并比对 SHA-256。22 档发布包的离线检查覆盖 34 个扩展 GVFF 图标、Q 菜单的 RA 和 ACROS、旧版 RA 预设、CC 和 NH 的彩色铬蓝保护、FC 和 P4 的成像参数，以及半档和待机。20 档也可用基础验收脚本，传入对应镜像和配置。
 
 ## 静态照片 HDR 研究
 

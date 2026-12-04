@@ -61,6 +61,7 @@ SEG1_RO_CAVE_END     = 0x01BAB5C0
 # ---------------------------------------------------------------------------
 CCE_ITEM_ID   = 0x033  # Color Chrome Effect (色彩效果)
 CCFXB_ITEM_ID = 0x039  # Color Chrome FX Blue (彩色铬蓝)
+CCFXB_BYPASS_PRESETS = (7, 8)  # PRO Neg. Hi / CLASSIC CHROME
 
 # Main NVRAM (0x012F3050, size=0x1704) & C1-C7 7x256B (+0xF24..+0x1623) 绝对空闲偏移
 NVRAM_MAIN_BASE   = 0x012F3050
@@ -73,9 +74,7 @@ CCE_C17_OFF    = 0x0FA4  # 0xF24 + 0x80 (0x010A2AEC+slot*0x100+0x80 == 0)
 CCFXB_C17_OFF  = 0x0FA5  # 0xF24 + 0x81 (0x010A2AEC+slot*0x100+0x81 == 0)
 
 # seg0 核心系统表地址
-SEG0_CONV_INDEX_VA   = 0x010D15B8  # u32[0x59C] item_id -> ConvTable ptr
-FILM_MAIN_CONV_ITEMS = range(0x264, 0x26A)
-FILM_BKT_CONV_ITEMS  = range(0x26C, 0x272)
+SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
 EXPERIMENTAL_FILM_KEYS = ("FC", "P4")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
@@ -508,8 +507,13 @@ def build_matrix_hook_ultimate_stub(
     emit(0xE1510002)                                         # cmp   r1, r2
     emit(base.enc_b(cur(), lbl_cce_loop, cond=0x1))
 
-    # --- Step 4: 叠加 CCFXB 矩阵增量 (弱=1, 强=2) ---
+    # --- Step 4: 跳过易偏色的预设，再叠加 CCFXB 矩阵增量 ---
     lbl_after_cce = cur()
+    emit(enc_ldrb_uimm(3, 5, base.CTX_PRESET_OFF))
+    emit(base.enc_sub_imm8(3, 3, CCFXB_BYPASS_PRESETS[0]))
+    emit(base.enc_cmp_imm8(3, len(CCFXB_BYPASS_PRESETS) - 1))
+    idx_skip_ccfxb_preset = len(insns); emit(0)
+
     emit(enc_ldrb_uimm(3, 4, CCFXB_MAIN_OFF))
     emit(base.enc_sub_imm8(3, 3, 1))
     emit(base.enc_cmp_imm8(3, 1))
@@ -542,6 +546,7 @@ def build_matrix_hook_ultimate_stub(
     insns[idx_done_3]     = base.enc_b(va + idx_done_3 * 4,     lbl_done,       cond=0x9)  # bls
     insns[idx_done_4]     = base.enc_b(va + idx_done_4 * 4,     lbl_done,       cond=0x9)  # bls
     insns[idx_skip_cce]   = base.enc_b(va + idx_skip_cce * 4,   lbl_after_cce,  cond=0x8)  # bhi
+    insns[idx_skip_ccfxb_preset] = base.enc_b(va + idx_skip_ccfxb_preset * 4, lbl_done, cond=0x9)
     insns[idx_skip_ccfxb] = base.enc_b(va + idx_skip_ccfxb * 4, lbl_done,       cond=0x8)  # bhi
     return struct.pack(f"<{len(insns)}I", *insns)
 
@@ -654,6 +659,11 @@ def build_curve_3ch_ultimate_stub(
 
     # --- Step 2b: CCFXB 仅对 B 通道 (+0x70) 叠加 28 点深蓝明度压暗 ---
     lbl_after_cce = cur()
+    emit(enc_ldrb_uimm(3, 4, base.CTX_PRESET_OFF))
+    emit(base.enc_sub_imm8(3, 3, CCFXB_BYPASS_PRESETS[0]))
+    emit(base.enc_cmp_imm8(3, len(CCFXB_BYPASS_PRESETS) - 1))
+    idx_skip_ccfxb_preset = len(insns); emit(0)
+
     emit(enc_ldrb_uimm(3, 7, CCFXB_MAIN_OFF))
     emit(base.enc_sub_imm8(3, 3, 1))
     emit(base.enc_cmp_imm8(3, 1))
@@ -688,6 +698,7 @@ def build_curve_3ch_ultimate_stub(
     insns[idx_ret_3]      = base.enc_b(va + idx_ret_3 * 4,      lbl_ret,       cond=0x9)
     insns[idx_ret_4]      = base.enc_b(va + idx_ret_4 * 4,      lbl_ret,       cond=0x9)
     insns[idx_skip_cce]   = base.enc_b(va + idx_skip_cce * 4,   lbl_after_cce, cond=0x8)
+    insns[idx_skip_ccfxb_preset] = base.enc_b(va + idx_skip_ccfxb_preset * 4, lbl_ret, cond=0x9)
     insns[idx_skip_ccfxb] = base.enc_b(va + idx_skip_ccfxb * 4, lbl_ret,       cond=0x8)
     return struct.pack(f"<{len(insns)}I", *insns)
 
@@ -1198,24 +1209,6 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
     return films
 
 
-def expanded_film_conv_table(buf: bytearray, old_va: int, films: list[dict], bracket: bool) -> bytes:
-    """保留已有 21 行，跳过四个控制值，并把终止行移到新条目之后。"""
-    stock_end = old_va + 21 * 16
-    sentinel = struct.pack("<4I", *([0xFFFF] * 4))
-    if buf[stock_end:stock_end + 16] != sentinel:
-        raise ValueError(f"胶片 ConvTable {old_va:#x} 终止行不符")
-    unsupported = 0x7FFFFFFE
-    table = bytearray(buf[old_va:stock_end])
-    table.extend(struct.pack("<4I", *([unsupported] * 4)) * 4)
-    for film in films:
-        if len(table) // 16 != film["ui_id"]:
-            raise ValueError(f"胶片 {film['key']} 的 UI 编号与 ConvTable 行号不符")
-        ptp = unsupported if bracket else film["ptp_id"]
-        dev = unsupported if bracket else film["dev_id"]
-        table.extend(struct.pack("<4I", film["bkup_id"], ptp, film["mode_id"], dev))
-    return bytes(table) + sentinel
-
-
 def patch_ffboot_ultimate(
     ffboot_in: Path,
     gfx_dat: Path,
@@ -1353,7 +1346,7 @@ def patch_ffboot_ultimate(
         ch1, ch2 = f["letters"]
         icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
         f["ico_ids"] = {}
-        alloc_icon = alloc_entry2 if f["ui_id"] >= 25 else alloc_gvff
+        alloc_icon = alloc_entry2 if f["key"] in EXPERIMENTAL_FILM_KEYS else alloc_gvff
         for ic in icon_set:
             va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
             wh = (ic["h"] << 16) | ic["w"]
@@ -1451,24 +1444,8 @@ def patch_ffboot_ultimate(
         base.patch_movw_imm_preserve_reg(buf, va, 0x0F78, max_msg_id - 1, f"MSG_EXT max-1 -> {max_msg_id-1:#x}")
 
     # 4. 胶片 ConvTable 与能力表，及阶段 A 高光/阴影能力表
-    for f in films[:4]:
-        row_main = base.CONV_MAIN_BASE_VA + f["ui_id"] * 16
-        row_bkt  = base.CONV_BKT_BASE_VA  + f["ui_id"] * 16
-        new_main = (f["bkup_id"], f["ptp_id"], f["mode_id"], f["dev_id"])
-        new_bkt  = (f["bkup_id"], 0x7FFFFFFE,  f["mode_id"], 0x7FFFFFFE)
-        for k in range(4):
-            base.wr_u32(buf, row_main + k * 4, new_main[k], expected=f["conv_expected_main"][k], desc=f"ConvMain {f['key']}")
-            base.wr_u32(buf, row_bkt  + k * 4, new_bkt[k],  expected=f["conv_expected_bkt"][k],  desc=f"ConvBkt {f['key']}")
-
-    if extra_films:
-        for items, old_va, bracket in (
-            (FILM_MAIN_CONV_ITEMS, base.CONV_MAIN_BASE_VA, False),
-            (FILM_BKT_CONV_ITEMS, base.CONV_BKT_BASE_VA, True),
-        ):
-            new_table = expanded_film_conv_table(buf, old_va, extra_films, bracket)
-            new_va = alloc_entry2(new_table, "Film BKT ConvTable" if bracket else "Film ConvTable")
-            for item in items:
-                base.wr_u32(buf, SEG0_CONV_INDEX_VA + item * 4, new_va, expected=old_va, desc=f"Conv[{item:#x}] film")
+    base.patch_film_conv_tables(buf, films, alloc_entry2)
+    base.patch_legacy_reala_reads(buf)
 
     def expand_generic_cap_table(old_va: int, extra_vals: list[int], flags_8b: bytes) -> bytes:
         rows = bytearray()
@@ -1540,7 +1517,7 @@ def patch_ffboot_ultimate(
     def make_film_insertions(kind: str):
         ins = []
         for f in films:
-            if f["ui_id"] >= 25 and kind.startswith("movie_"):
+            if f["key"] in EXPERIMENTAL_FILM_KEYS and kind.startswith("movie_"):
                 continue
             ico, msg = f["ico_ids"], f["msg_ids"]
             if kind == "still_main":

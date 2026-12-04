@@ -7,7 +7,7 @@
      - CLASSIC Neg. (NC)          : UI=6,  MODE=19, BKUP=19, DevPara=17, EXIF=0x0800 (GFX 50S 4.52 原厂曲线 + 5 个官方 GVFF 图标)
      - ETERNA BLEACH BYPASS (EB)  : UI=2,  MODE=20, BKUP=20, DevPara=18, EXIF=0x0900 (高反差低饱和银盐漂白 + 5 个官方风 EB 图标)
      - NOSTALGIC Neg. (NN)        : UI=4,  MODE=21, BKUP=21, DevPara=19, EXIF=0x0A00 (琥珀暖高光怀旧负片 + 5 个官方风 NN 图标)
-     - REALA ACE (RA)             : UI=16, MODE=22, BKUP=22, DevPara=20, EXIF=0x0B00 (硬朗暗部中性通透直出 + 5 个官方风 RA 图标)
+     - REALA ACE (RA)             : UI=27, MODE=22, BKUP=22, DevPara=20, EXIF=0x0B00 (硬朗暗部中性通透直出 + 5 个官方风 RA 图标)
   3. 架构级安全保证：
      - 帧级独立槽标识：利用已实锤全 ISP 0 占用的 2 字节对齐填充位 ctx[+0x91] 存储自定义槽 (0=原厂, 1..4=NC/EB/NN/RA)，
        mode_jump 入口自动清零防复用残留，支持胶片模拟包围 3 帧并发 0 串号；ctx[+0x52] 始终为合法槽 1 (0<=1<=13) 0 越界。
@@ -26,6 +26,7 @@ import hashlib
 import json
 import math
 import struct
+from collections.abc import Callable
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -86,8 +87,12 @@ MSG_EXT_MAX_F79_REFS = [
 MSG_EXT_MAX_F78_REFS = [0x029F9550, 0x029FF9DC]
 
 # seg0 ConvTable 基址
+SEG0_CONV_INDEX_VA = 0x010D15B8
 CONV_MAIN_BASE_VA = 0x00F28258
 CONV_BKT_BASE_VA  = 0x00F1F540
+FILM_MAIN_CONV_ITEMS = range(0x264, 0x26A)
+FILM_BKT_CONV_ITEMS = range(0x26C, 0x272)
+REALA_UI_ID = 27
 
 # seg0 Capability Table 索引指针位置 (0x00F16D7C 数组中指向 4 张胶片能力表的指针)
 CAP_TABLE_PTRS = [
@@ -105,6 +110,7 @@ XH1_LV_CURVE_ENTRY_VA = 0x01754C08
 XH1_LV_CURVE_PACK_VA = 0x017548CC
 XH1_MATRIX_HOOK_VA = 0x01756CA4
 XH1_MODE_JUMP_VA = 0x01761784
+XH1_SETTING_READ_VA = 0x00C06810
 
 # ctx[+0x91]: 实锤验证全 ISP 0 占用的 2 字节对齐填充字节 (0=原厂, 1=NC, 2=EB, 3=NN, 4=RA)
 CTX_CUSTOM_SLOT_OFF = 0x91
@@ -120,6 +126,7 @@ STUB_MATRIX_HOOK_VA     = 0x01B21A20  # ~88 B
 STUB_SWITCHES_VA        = 0x01B21A80  # 9 个跳板 (~260 B)
 DATA_CURVES_VA          = 0x01B21BC0  # 4 x 168 B = 672 B (0x01B21BC0..0x01B21E60)
 DATA_MATRICES_VA        = 0x01B21E80  # 4 x 20 B  = 80 B  (0x01B21E80..0x01B21ED0)
+STUB_REALA_SETTING_VA   = 0x01B21ED0
 
 # preset=1 辅助表修正（原指向 Velvia，改为纯净负片 PRO Neg. Hi）
 PRESET1_AUX_U16_PATCHES = [
@@ -237,14 +244,12 @@ def default_custom_film_specs(nc_curves_rgb: tuple[list[int], list[int], list[in
         {
             "key": "RA",
             "slot": 4,
-            "ui_id": 16,         # 原废弃空槽 row 16 (全 0x7FFFFFFE)
+            "ui_id": REALA_UI_ID,  # 16 是原厂 ACROS 子菜单入口，25/26 留给 FC/P4
             "bkup_id": 22,
             "mode_id": 22,
             "dev_id": 20,
             "ptp_id": 0x13,
             "exif_filmmode": 0x0B00,
-            "conv_expected_main": (0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE),
-            "conv_expected_bkt":  (0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE, 0x7FFFFFFE),
             "insert_after_ui": 4,   # 紧跟 NOSTALGIC Neg. 之后
             "letters": ("R", "A"),
             "use_official_nc_gvff": False,
@@ -634,6 +639,75 @@ def build_film_gvff_set(nc_template_icons: list[dict], ch1: str, ch2: str, use_o
 # ---------------------------------------------------------------------------
 # 5. 富士内置字库 MSG_EXT 编码、能力表与菜单表扩容
 # ---------------------------------------------------------------------------
+def patch_film_conv_tables(buf: bytearray, films: list[dict], allocate: Callable[[bytes, str], int]) -> None:
+    """扩展胶片转换表，保留原厂选项、控制值和已保存的胶片编号。"""
+    stock_count = 21
+    row_size = 16
+    unsupported = 0x7FFFFFFE
+    empty = (unsupported,) * 4
+    empty_row = struct.pack("<4I", *empty)
+    sentinel = struct.pack("<4I", *([0xFFFF] * 4))
+    row_count = max(stock_count, max(film["ui_id"] for film in films) + 1)
+
+    for items, old_va, bracket, desc in (
+        (FILM_MAIN_CONV_ITEMS, CONV_MAIN_BASE_VA, False, "Film ConvTable"),
+        (FILM_BKT_CONV_ITEMS, CONV_BKT_BASE_VA, True, "Film BKT ConvTable"),
+    ):
+        stock_end = old_va + stock_count * row_size
+        if buf[stock_end:stock_end + row_size] != sentinel:
+            raise ValueError(f"{desc} {old_va:#x} 终止行不符")
+        rows = buf[old_va:stock_end] + empty_row * (row_count - stock_count)
+        expected_key = "conv_expected_bkt" if bracket else "conv_expected_main"
+        for film in films:
+            ui = film["ui_id"]
+            if 21 <= ui <= 24:
+                raise ValueError(f"胶片 {film['key']} 占用了固件控制值 {ui}")
+            expected = film.get(expected_key, empty)
+            offset = ui * row_size
+            if struct.unpack_from("<4I", rows, offset) != expected:
+                raise ValueError(f"{desc}[{ui}] {film['key']} 的原值不符")
+            ptp = unsupported if bracket else film["ptp_id"]
+            dev = unsupported if bracket else film["dev_id"]
+            struct.pack_into("<4I", rows, offset, film["bkup_id"], ptp, film["mode_id"], dev)
+
+        new_va = allocate(bytes(rows) + sentinel, desc)
+        for item in items:
+            wr_u32(buf, SEG0_CONV_INDEX_VA + item * 4, new_va, expected=old_va, desc=f"Conv[{item:#x}] {desc}")
+
+
+def patch_legacy_reala_reads(buf: bytearray) -> None:
+    """读取旧胶片设置时将 RA 的旧编号 16 转为新编号。"""
+    va = STUB_REALA_SETTING_VA
+    stock_prologue = 0xE92D4818  # push {r3, r4, fp, lr}
+    insns: list[int] = []
+    emit = insns.append
+    cur = lambda: va + len(insns) * 4
+
+    emit(enc_movw(12, FILM_MAIN_CONV_ITEMS.start))
+    emit(0xE040C00C)  # sub ip, r0, ip
+    emit(enc_cmp_imm8(12, len(FILM_MAIN_CONV_ITEMS) - 1))
+    emit(enc_sub_imm8(12, 12, FILM_BKT_CONV_ITEMS.start - FILM_MAIN_CONV_ITEMS.start, cond=0x8))
+    emit(enc_cmp_imm8(12, len(FILM_BKT_CONV_ITEMS) - 1, cond=0x8))
+    stock_branch = cur()
+    emit(0)
+
+    emit(0xE92D4010)  # push {r4, lr}
+    stock_call = cur()
+    emit(0)
+    emit(enc_cmp_imm8(0, 16))
+    emit(enc_mov_imm(0, REALA_UI_ID, cond=0x0))
+    emit(0xE8BD8010)  # pop {r4, pc}
+
+    stock = cur()
+    emit(stock_prologue)
+    emit(enc_b(cur(), XH1_SETTING_READ_VA + 4))
+    insns[(stock_branch - va) // 4] = enc_b(stock_branch, stock, cond=0x8)
+    insns[(stock_call - va) // 4] = enc_b(stock_call, stock, link=True)
+    stub = struct.pack(f"<{len(insns)}I", *insns)
+    wr_zero_cave(buf, SEG1_CAVE_START, SEG1_CAVE_END, va, stub, "RA setting read")
+    wr_u32(buf, XH1_SETTING_READ_VA, enc_b(XH1_SETTING_READ_VA, va), expected=stock_prologue, desc="RA setting read hook")
+
+
 def build_msg_ext_entry(text: str, props: tuple[int, int, int, int, int]) -> bytes:
     """构造 66 字节富士原生 MSG_EXT 条目（ASCII/Latin-1 加 0xE100，CJK 保持原 Unicode）。"""
     codes = [((ord(ch) - 0x1F00) & 0xFFFF) if ord(ch) <= 0xFF else ord(ch) for ch in text]
@@ -1062,17 +1136,9 @@ def patch_ffboot_suite(
     for va in MSG_EXT_MAX_F78_REFS:
         patch_movw_imm_preserve_reg(buf, va, 0x0F78, max_msg_id - 1, f"MSG_EXT max 0xF78->{max_msg_id-1:#x}")
 
-    # 4. 原地升级 seg0 两张 ConvTable 的 4 个废弃空闲行 (ui = 6, 2, 4, 16)
-    for f in films:
-        row_main = CONV_MAIN_BASE_VA + f["ui_id"] * 16
-        row_bkt  = CONV_BKT_BASE_VA  + f["ui_id"] * 16
-        em = f["conv_expected_main"]
-        eb = f["conv_expected_bkt"]
-        new_main = (f["bkup_id"], f["ptp_id"], f["mode_id"], f["dev_id"])
-        new_bkt  = (f["bkup_id"], 0x7FFFFFFE,  f["mode_id"], 0x7FFFFFFE)
-        for k in range(4):
-            wr_u32(buf, row_main + k * 4, new_main[k], expected=em[k], desc=f"ConvMain[{f['ui_id']}][{k}] ({f['key']})")
-            wr_u32(buf, row_bkt  + k * 4, new_bkt[k],  expected=eb[k], desc=f"ConvBkt[{f['ui_id']}][{k}] ({f['key']})")
+    # 4. 扩展胶片转换表以分离 RA 和 ACROS 的界面编号。
+    patch_film_conv_tables(buf, films, alloc_gvff_cave)
+    patch_legacy_reala_reads(buf)
 
     # 5. 扩容 4 张模式能力表 (0x264 / 0x26C / 0x26D / 0x26E) 并搬迁至 NEW_CAP_TABLES_VA
     cap_cursor = NEW_CAP_TABLES_VA
