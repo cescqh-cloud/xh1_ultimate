@@ -37,6 +37,10 @@ v1.1.3 恢复原厂设置读取入口，移除 v1.1.2 的错误 RA 跨段钩子�
 
 构建脚本把这两组参数写入 SD 启动镜像 `ffboot.bin`。22 档配置中的 `films` 保存 NC、EB、NN、RA，`extra_films` 保存 FC、P4。修改参数后需要重新构建镜像。[22 档调色配置](xh1_ultimate_22_experimental.json)
 
+![六种新增胶片的 RGB 控制点中文概览](docs/research/v1.1.3/curve_profiles.jpg)
+
+横轴为控制点序号，纵轴为固件 14 位存储值；图示为配置可视化，不能作为实测相机响应。[PNG 预览](docs/research/v1.1.3/curve_control_points.png) · [SVG 矢量图](docs/research/v1.1.3/curve_control_points.svg) · [研究说明](docs/research/v1.1.3/README.md#照片与曲线)
+
 ### 六款新增胶片的参数来源
 
 - **Classic Neg.** 采用 GFX 50S 4.52 固件中的三条原厂 `SUPERIA` 曲线，搭配项目为 X-H1 配置的色彩矩阵。[曲线提取](patch_xh1_film_suite.py#L394)

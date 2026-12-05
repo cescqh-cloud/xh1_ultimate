@@ -146,6 +146,8 @@ P4 三通道黑端为 `[857,987,1558]`，白端为 `[13754,13456,13503]`；FC �
 
 ![六种新增胶片的 RGB 控制点](curve_control_points.svg)
 
+[中文概览（JPG）](curve_profiles.jpg) · [控制点图（PNG）](curve_control_points.png) · [矢量原图（SVG）](curve_control_points.svg)
+
 图的横轴为控制点序号，不是等距输入亮度轴；纵轴为固件存储值。本图展示配置，不能作为实测响应或曝光曲线。原始照片、RAF 和完整 EXIF 未附入公开资料；此汇总不能替代可公开复现的标定数据集。
 
 P4 衍生参数的来源与许可沿用 [Spektrafilm 署名、许可及变更记录](../../spektrafilm/CHANGELOG.txt)，相关材料随研究包提供。
