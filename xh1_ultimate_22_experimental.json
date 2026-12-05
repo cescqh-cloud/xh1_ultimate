@@ -838,5 +838,91 @@
         "changes": "Sampled the per-pixel sRGB transform and fitted an X-H1 colour matrix and three tone curves"
       }
     }
-  }
+  },
+  "custom_presets": [
+    {
+      "name": "DAILY PROVIA",
+      "comment": "C1 日常自然：街景、静物和宠物",
+      "film": "PROVIA",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": -0.5,
+      "shadow": 0,
+      "noise_reduction": -2,
+      "sharpness": 0,
+      "grain": "off"
+    },
+    {
+      "name": "SOFT ASTIA",
+      "comment": "C2 柔和人像：人物、犬猫和浅色衣物",
+      "film": "ASTIA",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": -1,
+      "shadow": -0.5,
+      "noise_reduction": -2,
+      "sharpness": -1,
+      "grain": "off"
+    },
+    {
+      "name": "STREET NC",
+      "comment": "C3 经典街拍：分离色调与稍深暗部",
+      "film": "NC",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": -0.5,
+      "shadow": 0.5,
+      "noise_reduction": -2,
+      "sharpness": 0,
+      "grain": "weak"
+    },
+    {
+      "name": "CAFE NN",
+      "comment": "C4 怀旧暖调：咖啡店、木质室内和食物",
+      "film": "NN",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": -0.5,
+      "shadow": -0.5,
+      "noise_reduction": -2,
+      "sharpness": -1,
+      "grain": "weak"
+    },
+    {
+      "name": "CITY CC",
+      "comment": "C5 城市低饱和：建筑、阴天和纪实",
+      "film": "CC",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": -0.5,
+      "shadow": 0,
+      "noise_reduction": -2,
+      "sharpness": 0,
+      "grain": "weak"
+    },
+    {
+      "name": "SOFT PORTRA",
+      "comment": "C6 柔和负片：日光人像与棉麻浅色静物",
+      "film": "P4",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": 0,
+      "shadow": 0.5,
+      "noise_reduction": -2,
+      "sharpness": -1,
+      "grain": "weak"
+    },
+    {
+      "name": "MONO ACROS",
+      "comment": "C7 黑白纪实：宠物、人物与明暗结构",
+      "film": "ACROS",
+      "white_balance": "AUTO",
+      "dynamic_range": 100,
+      "highlight": 0,
+      "shadow": 1,
+      "noise_reduction": -2,
+      "sharpness": 0,
+      "grain": "weak"
+    }
+  ]
 }

@@ -117,20 +117,28 @@ def test_fx_blue(cpu):
     print("CC / NH 蓝色增强旁路，普通色彩效果和 PROVIA / PRO Neg. Std 蓝色增强通过")
 
 
-def test_saved_reala(cpu, reala_ui):
+def test_saved_reala(cpu, reala_ui, *, check_conversion=True):
     settings = [(0x264, 7, 0x293)]  # 当前胶片
     settings.extend((0x264, slot, 0xF51 + slot * 0x100) for slot in range(7))
     settings.extend((0x26C + index, 7, 0x299 + index) for index in range(6))
     for bank in (0, 1):
         for item, slot, offset in settings:
             address = ultimate.NVRAM_MAIN_BASE + bank * ultimate.NVRAM_BANK_STRIDE + offset
-            for saved, expected in ((16, reala_ui), (17, 17), (reala_ui, reala_ui)):
+            for saved, expected_ui in ((14, 17), (15, 18), (16, 19), (17, 20), (22, reala_ui)):
+                if check_conversion:
+                    assert convert(cpu, item, expected_ui, 0, 1) == saved
                 value = bytes([saved])
-                cpu.mem_write(address, value)
+                assert run(cpu, 0x00BCB2E8, regs={
+                    UC_ARM_REG_R0: item, UC_ARM_REG_R1: saved,
+                    UC_ARM_REG_R2: bank, UC_ARM_REG_R3: slot,
+                }) == 1
+                assert cpu.mem_read(address, 1) == value
                 restored = run(cpu, 0x00C06810, regs={UC_ARM_REG_R0: item, UC_ARM_REG_R1: bank, UC_ARM_REG_R3: slot})
-                assert restored == expected, (hex(item), bank, slot, saved, restored, expected)
+                assert restored == saved, (hex(item), bank, slot, saved, restored)
                 assert cpu.mem_read(address, 1) == value, "读取胶片设置时不应改写 NVRAM"
-    print("旧版 RA 在当前设置、C1–C7 和胶片包围中按新编号读取")
+                if check_conversion:
+                    assert convert(cpu, item, restored, 1, 0) == expected_ui
+    print("RA BKUP 22 与全部 ACROS 的当前设置、C1–C7 和包围读写通过")
 
 
 def verify(image, films):

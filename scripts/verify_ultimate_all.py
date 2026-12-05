@@ -111,15 +111,20 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
     ga, ra, ba = sim_awb(13, 302, 380, 877)  # 2856K 钨丝灯 AA
     assert gw == 302 and rw < 380 and bw > 877
     assert ga == 302 and ra > 380 and ba < 877
-    print(f"[5] Stage B 物理色温仿真 PASSED: 2856K 原厂(302,380,877) -> WA({gw},{rw},{bw}) / AA({ga},{ra},{ba})")
+    print(f"[5] Stage B 受控暖光计算 PASSED: 输入(302,380,877) -> WA({gw},{rw},{bw}) / AA({ga},{ra},{ba})")
 
-    for name, va, exp_sub in [
-        ("WB_IQ", 0x00F60CD0, 0x00F43450),
-        ("WB_My", 0x00F8ED18, 0x00F43450),
-        ("WB_C17", 0x00F54C28, 0),
-        ("WB_Fn", 0x00F31DC0, 0x00F53768),
-        ("WB_Q", 0x00F9CD98, 0),
+    for name, va in [
+        ("WB_IQ", 0x00F60CD0),
+        ("WB_My", 0x00F8ED18),
+        ("WB_C17", 0x00F54C28),
+        ("WB_Fn", 0x00F31DC0),
+        ("WB_Q", 0x00F9CD98),
     ]:
+        original_values = struct.unpack_from("<I", orig, va + 0x14)[0]
+        original_auto, exp_sub = struct.unpack_from("<2I", orig, original_values)
+        assert original_auto == 0, f"{name} 原厂首项应为 AUTO"
+        if exp_sub:
+            assert struct.unpack_from("<2I", orig, exp_sub) == (0x0007004E, 0x288), f"{name} 原厂微调节点无效"
         vptr = struct.unpack_from("<I", out, va + 0x14)[0]
         vals = []
         for k in range(20):
@@ -128,7 +133,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
                 break
             vals.append((kv, sub))
         assert len(vals) == 14 and [v[0] for v in vals[:4]] == [0, 12, 13, 1]
-        assert vals[1][1] == exp_sub and vals[2][1] == exp_sub
+        assert vals[1][1] == exp_sub and vals[2][1] == exp_sub, f"{name} WA/AA 未继承原厂 AUTO 微调节点"
     print("[6] Stage B 全部 5 个 WB 菜单节点 (含 WB R/B 偏移微调子菜单继承) PASSED")
 
     # 4. 从已打补丁的图标索引上限读取实际图标数。
@@ -180,7 +185,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
             assert rt_sha == out_sha, f"JSON 回环重建不一致: {rt_sha} != {out_sha}"
         print(f"[8] --config-json 回环重建 SHA-256 比特级一致 PASSED ({out_sha[:16]}...)")
 
-    print("\n=== ALL ULTIMATE VERIFICATION CHECKS 100% PASSED! ===")
+    print("\n全部已列出的离线检查通过；不包含完整菜单到 ISP 集成或真机验收。")
 
 
 def main() -> None:

@@ -1,0 +1,335 @@
+{
+  "firmware": "ffboot.bin",
+  "size": 51232768,
+  "sha256": "bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6",
+  "scope": "Released ARM instructions in Unicorn with synthetic RAM. Original AWB estimator and memset mocked. Direct wrapper calls bypass real menu and upstream ISP scheduling; not hardware or full firmware execution.",
+  "ui_to_capture_integration_verified": false,
+  "params_at_0x01baa930": [
+    269,
+    140,
+    -113,
+    133,
+    164,
+    -143
+  ],
+  "conversion": [
+    {
+      "ui": 0,
+      "bkup": 0,
+      "mode": 0,
+      "devpara": 2,
+      "ui_from_bkup": 0
+    },
+    {
+      "ui": 12,
+      "bkup": 12,
+      "mode": 0,
+      "devpara": 2,
+      "ui_from_bkup": 12
+    },
+    {
+      "ui": 13,
+      "bkup": 13,
+      "mode": 0,
+      "devpara": 2,
+      "ui_from_bkup": 13
+    }
+  ],
+  "pipelines": [
+    {
+      "ui": 0,
+      "saved_main_243": 0,
+      "warm": {
+        "input_grb": [
+          302,
+          380,
+          877
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          380,
+          877
+        ],
+        "hook_entered": true,
+        "scale_block_entered": false,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 380, 877), return=0"
+        ]
+      },
+      "daylight": {
+        "input_grb": [
+          302,
+          642,
+          512
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          642,
+          512
+        ],
+        "hook_entered": true,
+        "scale_block_entered": false,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 642, 512), return=0"
+        ]
+      },
+      "indoor": {
+        "input_grb": [
+          302,
+          439,
+          753
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          439,
+          753
+        ],
+        "hook_entered": true,
+        "scale_block_entered": false,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 439, 753), return=0"
+        ]
+      },
+      "exif": {
+        "scene_354": 2,
+        "native_wb_363": 0,
+        "return": 0,
+        "hook_entered": true
+      }
+    },
+    {
+      "ui": 12,
+      "saved_main_243": 12,
+      "warm": {
+        "input_grb": [
+          302,
+          380,
+          877
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          338,
+          991
+        ],
+        "hook_entered": true,
+        "scale_block_entered": true,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 380, 877), return=0"
+        ]
+      },
+      "daylight": {
+        "input_grb": [
+          302,
+          642,
+          512
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          642,
+          512
+        ],
+        "hook_entered": true,
+        "scale_block_entered": false,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 642, 512), return=0"
+        ]
+      },
+      "indoor": {
+        "input_grb": [
+          302,
+          439,
+          753
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          409,
+          814
+        ],
+        "hook_entered": true,
+        "scale_block_entered": true,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 439, 753), return=0"
+        ]
+      },
+      "exif": {
+        "scene_354": 2,
+        "native_wb_363": 0,
+        "return": 1,
+        "hook_entered": true
+      }
+    },
+    {
+      "ui": 13,
+      "saved_main_243": 13,
+      "warm": {
+        "input_grb": [
+          302,
+          380,
+          877
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          441,
+          755
+        ],
+        "hook_entered": true,
+        "scale_block_entered": true,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 380, 877), return=0"
+        ]
+      },
+      "daylight": {
+        "input_grb": [
+          302,
+          642,
+          512
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          642,
+          512
+        ],
+        "hook_entered": true,
+        "scale_block_entered": false,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 642, 512), return=0"
+        ]
+      },
+      "indoor": {
+        "input_grb": [
+          302,
+          439,
+          753
+        ],
+        "awb_status": 0,
+        "output_grb": [
+          302,
+          483,
+          688
+        ],
+        "hook_entered": true,
+        "scale_block_entered": true,
+        "mocks": [
+          "mock memset(0x1d0bb00, 0, 3256)",
+          "mock AWB estimator output=(302, 439, 753), return=0"
+        ]
+      },
+      "exif": {
+        "scene_354": 2,
+        "native_wb_363": 0,
+        "return": 2,
+        "hook_entered": true
+      }
+    }
+  ],
+  "stock_awb_failure_bypass": {
+    "input_grb": [
+      302,
+      380,
+      877
+    ],
+    "awb_status": 1,
+    "output_grb": [
+      302,
+      500,
+      600
+    ],
+    "hook_entered": false,
+    "scale_block_entered": false,
+    "mocks": [
+      "mock memset(0x1d0bb00, 0, 3256)",
+      "mock AWB estimator output=(302, 380, 877), return=1"
+    ]
+  },
+  "exif_stock_scene_gate": [
+    {
+      "scene_354": 0,
+      "native_wb_363": 0,
+      "return": 0,
+      "hook_entered": false
+    },
+    {
+      "scene_354": 1,
+      "native_wb_363": 0,
+      "return": 0,
+      "hook_entered": false
+    },
+    {
+      "scene_354": 2,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 3,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 4,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 29,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 31,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 33,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 34,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 35,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 36,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    },
+    {
+      "scene_354": 44,
+      "native_wb_363": 0,
+      "return": 2,
+      "hook_entered": true
+    }
+  ],
+  "checks_passed": true
+}

@@ -117,6 +117,77 @@ class CameraProbe:
         return self.run(UI_EVENT_LOOP if loop else UI_DISPATCH_CALL, UI_DISPATCH_CALL + 4)
 
 
+class NativeActorProbe(CameraProbe):
+    """Keep the native actor dispatch and state transitions in the test."""
+
+    def __init__(self, image: bytes):
+        super().__init__(image)
+        # Native boot initializes distinct event-source IDs. Zero values here
+        # would incorrectly match the event's default parameter.
+        for offset in (0x7544, 0x755C, 0x7740, 0x75AC):
+            self.put(UI_EVENT + offset, 0x10000 + offset)
+
+    def on_code(self, cpu, address, size, data):
+        if address == 0x01582290:
+            return  # Execute the real dispatcher, not CameraProbe's shortcut.
+        if address == 0x00B510B8:
+            item = cpu.reg_read(UC_ARM_REG_R0)
+            result = {0x57: self.auto_off, 0x216: 0, 0x49D: 0xFF}.get(item, 0)
+        elif address in (
+            0x01592370, 0x015923C8, 0x0158AEF8, 0x015968C0,
+            0x015ADA00, 0x01592250,
+        ):
+            result = 0x36  # Photo subsystem reports that live view is ready.
+        elif address in (
+            0x01581468, 0x015814FC, 0x0170D460, 0x017056C4,
+            0x01707108, 0x0170F274, 0x016B3078, 0x0159DA6C,
+            0x015985E8, 0x016F6C44, 0x016ACD98, 0x00C33E7C,
+            0x016AB950, 0x016ABA50, 0x0170E388, 0x00C160B8,
+        ):
+            # Terminate UI/backend work outside the native actor's activity
+            # reset and state transition, which both execute unchanged.
+            result = 0
+        else:
+            return super().on_code(cpu, address, size, data)
+        assert cpu.reg_read(UC_ARM_REG_SP) % 8 == 0, hex(address)
+        cpu.reg_write(UC_ARM_REG_R0, result)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+
+def verify_lifecycle(image: bytes, seconds: int) -> None:
+    for previous, event in ((0, 0xA005), (4, 1), (4, 7)):
+        camera = NativeActorProbe(image)
+        camera.put(MAIN_STATE, previous, 2)
+        camera.event(event)
+        assert camera.get(MAIN_STATE, 2) == 3
+        expiry = camera.get(TIMER4)
+        assert expiry != 0, f"状态 {previous}->3 后未启动待机计时器"
+        assert ("timer", TIMER4, seconds * 1000, 0, expiry) in camera.calls
+        camera.run(expiry)
+        camera.event(STANDBY_EVENT)
+        assert camera.get(RENDER_SCREEN, 2) == 0x41AA
+
+    camera = NativeActorProbe(image)
+    camera.run(AUTO_OFF_START)
+    expiry = camera.get(TIMER4)
+    for _ in range(35):
+        camera.event(0xA01F)  # Native NOOPERATION_FPS event is not user input.
+        assert camera.get(TIMER4) == expiry
+        assert not any(call[0] == "timer" for call in camera.calls)
+
+    # The callback clears the timer slot before the UI consumes A0AF.
+    # Background work in between must not arm a timer and discard that expiry.
+    camera.run(expiry)
+    camera.event(0xA01F)
+    assert camera.get(TIMER4) == 0
+    camera.event(STANDBY_EVENT)
+    assert camera.get(RENDER_SCREEN, 2) == 0x41AA
+    camera.event(0xA01F)
+    assert camera.get(TIMER4) == 0
+    assert camera.get(RENDER_SCREEN, 2) == 0x41AA
+    print("原厂启动与回放返回路径、后台事件和待机到期竞态通过")
+
+
 def verify(image, seconds):
     camera = CameraProbe(image)
     camera.run(AUTO_OFF_START)
@@ -200,6 +271,7 @@ def verify(image, seconds):
     camera.run(AUTO_OFF_CANCEL)
     assert camera.calls == [("cancel", 0x016AC568), ("cancel", expiry)]
     assert camera.get(TIMER3) == camera.get(TIMER4) == 0
+    verify_lifecycle(image, seconds)
     print(f"{seconds} 秒待机计时、原厂熄屏和重绘、繁忙延后与自动关机隔离通过")
 
 

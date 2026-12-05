@@ -1,0 +1,589 @@
+{
+  "image": "ffboot.bin",
+  "sha256": "bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6",
+  "defect_reproduced": true,
+  "effect_fixed": false,
+  "hardware_verified": false,
+  "full_ui_to_capture_integration_verified": false,
+  "exit_zero_meaning": "Known conditional AWB priority bypass reproduced; research assertions passed. Does not mean WA/AA imaging works.",
+  "scope": "Exercise native upper WB postprocessing, with explicit synthetic inputs.\n\nThis does not emulate sensor/DSP AWB statistics, menu actions, or camera timing.\nOnly memset, thread/mutex and capture scheduler descriptor plumbing are stubbed.\nNative default parameter loading and the parent call execute in ARM. Stop at\nthe final fine-adjustment entry: no claim is made about unavailable device LUTs.\n",
+  "defaults": {
+    "entry": "0x00D23C54",
+    "instruction_addresses": 64,
+    "mocks": [
+      "mock memset(0x6000000, 0, 2097152)"
+    ],
+    "native_wb_parameter_204": 1
+  },
+  "cases": [
+    {
+      "ui": 0,
+      "bkup_main_243": 0,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 0,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 599
+    },
+    {
+      "ui": 12,
+      "bkup_main_243": 12,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 0,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 599
+    },
+    {
+      "ui": 13,
+      "bkup_main_243": 13,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 0,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 599
+    },
+    {
+      "ui": 0,
+      "bkup_main_243": 0,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 1,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 594
+    },
+    {
+      "ui": 12,
+      "bkup_main_243": 12,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 1,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 594
+    },
+    {
+      "ui": 13,
+      "bkup_main_243": 13,
+      "native_mode_363": 0,
+      "devpara_conversion": 2,
+      "parent_variant": 1,
+      "grid": [
+        0,
+        0
+      ],
+      "entry": "0x018A9264",
+      "stop": "0x0192450C",
+      "fine_adjustment_input_grb": [
+        302,
+        380,
+        877
+      ],
+      "fine_adjustment_call_site": "0x1866e10",
+      "native_devpara_204": 2,
+      "fine_adjustment_output_not_executed": true,
+      "preceding_native_recalc_stage": {
+        "entry": "0x018A9064",
+        "returned": true,
+        "record_flags_2e4a_2e4b": [
+          0,
+          0
+        ],
+        "entered_old_wrapper": false,
+        "entered_priority_hook": false,
+        "main_243_reads": [],
+        "mocks": [],
+        "plumbing": [
+          {
+            "address": "0x18a6b04",
+            "name": "scheduler descriptor lookup",
+            "return": 67133440
+          },
+          {
+            "address": "0x18a891c",
+            "name": "scheduler skipped-stage completion",
+            "return": 0
+          },
+          {
+            "address": "0x18a8488",
+            "name": "scheduler stage status",
+            "return": 0
+          }
+        ]
+      },
+      "record_296c": [
+        302,
+        380,
+        877
+      ],
+      "record_cae": [
+        302,
+        380,
+        877
+      ],
+      "entered_native_parent": true,
+      "entered_awb_estimator": false,
+      "entered_old_wrapper": false,
+      "entered_priority_hook": false,
+      "main_243_reads": [],
+      "mocks": [
+        "mock memset(0x500efac, 0, 18)",
+        "mock memset(0x500ef98, 0, 18)",
+        "mock memset(0x500ef84, 0, 18)"
+      ],
+      "plumbing": [
+        {
+          "address": "0x18a6b04",
+          "name": "scheduler descriptor lookup",
+          "return": 67133440
+        },
+        {
+          "address": "0x18a8c04",
+          "name": "scheduler dependency wait",
+          "return": 0
+        },
+        {
+          "address": "0xd373d4",
+          "name": "thread identity",
+          "return": 0
+        },
+        {
+          "address": "0xd37284",
+          "name": "thread lock",
+          "return": 0
+        }
+      ],
+      "instruction_addresses": 594
+    }
+  ],
+  "assertions": {
+    "all_modes_have_same_native_gain_input": true,
+    "all_cases_enter_native_postprocessor": true,
+    "all_cases_have_auto_devpara": true,
+    "all_recalc_flags_are_zero": true,
+    "all_inputs_are_nonzero_warm_grb": true,
+    "recalc_flags_zero_bypasses_old_wrapper": true,
+    "recalc_flags_zero_bypasses_priority_hook": true,
+    "no_case_reads_main_243_in_native_postprocessing": true,
+    "no_case_visits_old_priority_hook": true
+  }
+}

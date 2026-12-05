@@ -150,12 +150,14 @@ def build_standby_stubs(
     load_constant(4, STANDBY_EVENT)
     emit(0xE1550004)  # cmp r5, r4
     branch("blank_display", cond=EQ)
+    branch("photo_permitted", link=True)
+    emit(0xE58D0000)  # str r0, [sp] ; eligibility before native state changes
     branch(STOCK_DISPATCH, link=True)
     emit(0xE1A04000)  # mov r4, r0
     emit(0xE3C55B03)  # bic r5, r5, #0xc00 (key up/down modifiers)
     emit(arm.enc_sub_imm8(5, 5, 7))
     emit(arm.enc_cmp_imm8(5, 1))  # S1 or S2; stock dispatch has already seen it
-    branch("dispatch_return", cond=HI)
+    branch("check_transition", cond=HI)
     read(0, UI_MODE, 0xE5D00000)
     emit(arm.enc_cmp_imm8(0, 3))
     branch("dispatch_return", cond=NE)
@@ -166,10 +168,23 @@ def build_standby_stubs(
     load_constant(0, PHOTO_LIVE_VIEW)
     emit(arm.enc_mov_imm(1, 0))
     branch(SEND_SCREEN, link=True)
+    branch("ensure_timer")
+
+    mark("check_transition")
+    # Native startup/playback actions can reset inactivity before changing to
+    # the photo state. Repair that transition after the dispatcher returns.
+    # Already-eligible background events must not rearm a posted expiry.
+    emit(0xE59D0000)  # ldr r0, [sp]
+    emit(arm.enc_cmp_imm8(0, 1))
+    branch("dispatch_return", cond=EQ)
 
     mark("ensure_timer")
     # A shutter event can return before the stock inactivity reset. Start the
     # next interval if that input did not already arm the standby timer.
+    read(0, RENDER_SCREEN, 0xE1D000B0)
+    load_constant(1, DISPLAY_OFF)
+    emit(0xE1500001)  # cmp r0, r1
+    branch("dispatch_return", cond=EQ)
     emit(arm.enc_mov_imm(0, STANDBY_TIMER))
     branch(TIMER_ACTIVE, link=True)
     emit(arm.enc_cmp_imm8(0, 0))

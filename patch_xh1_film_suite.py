@@ -126,7 +126,6 @@ STUB_MATRIX_HOOK_VA     = 0x01B21A20  # ~88 B
 STUB_SWITCHES_VA        = 0x01B21A80  # 9 个跳板 (~260 B)
 DATA_CURVES_VA          = 0x01B21BC0  # 4 x 168 B = 672 B (0x01B21BC0..0x01B21E60)
 DATA_MATRICES_VA        = 0x01B21E80  # 4 x 20 B  = 80 B  (0x01B21E80..0x01B21ED0)
-STUB_REALA_SETTING_VA   = 0x01B21ED0
 
 # preset=1 辅助表修正（原指向 Velvia，改为纯净负片 PRO Neg. Hi）
 PRESET1_AUX_U16_PATCHES = [
@@ -675,39 +674,6 @@ def patch_film_conv_tables(buf: bytearray, films: list[dict], allocate: Callable
             wr_u32(buf, SEG0_CONV_INDEX_VA + item * 4, new_va, expected=old_va, desc=f"Conv[{item:#x}] {desc}")
 
 
-def patch_legacy_reala_reads(buf: bytearray) -> None:
-    """读取旧胶片设置时将 RA 的旧编号 16 转为新编号。"""
-    va = STUB_REALA_SETTING_VA
-    stock_prologue = 0xE92D4818  # push {r3, r4, fp, lr}
-    insns: list[int] = []
-    emit = insns.append
-    cur = lambda: va + len(insns) * 4
-
-    emit(enc_movw(12, FILM_MAIN_CONV_ITEMS.start))
-    emit(0xE040C00C)  # sub ip, r0, ip
-    emit(enc_cmp_imm8(12, len(FILM_MAIN_CONV_ITEMS) - 1))
-    emit(enc_sub_imm8(12, 12, FILM_BKT_CONV_ITEMS.start - FILM_MAIN_CONV_ITEMS.start, cond=0x8))
-    emit(enc_cmp_imm8(12, len(FILM_BKT_CONV_ITEMS) - 1, cond=0x8))
-    stock_branch = cur()
-    emit(0)
-
-    emit(0xE92D4010)  # push {r4, lr}
-    stock_call = cur()
-    emit(0)
-    emit(enc_cmp_imm8(0, 16))
-    emit(enc_mov_imm(0, REALA_UI_ID, cond=0x0))
-    emit(0xE8BD8010)  # pop {r4, pc}
-
-    stock = cur()
-    emit(stock_prologue)
-    emit(enc_b(cur(), XH1_SETTING_READ_VA + 4))
-    insns[(stock_branch - va) // 4] = enc_b(stock_branch, stock, cond=0x8)
-    insns[(stock_call - va) // 4] = enc_b(stock_call, stock, link=True)
-    stub = struct.pack(f"<{len(insns)}I", *insns)
-    wr_zero_cave(buf, SEG1_CAVE_START, SEG1_CAVE_END, va, stub, "RA setting read")
-    wr_u32(buf, XH1_SETTING_READ_VA, enc_b(XH1_SETTING_READ_VA, va), expected=stock_prologue, desc="RA setting read hook")
-
-
 def build_msg_ext_entry(text: str, props: tuple[int, int, int, int, int]) -> bytes:
     """构造 66 字节富士原生 MSG_EXT 条目（ASCII/Latin-1 加 0xE100，CJK 保持原 Unicode）。"""
     codes = [((ord(ch) - 0x1F00) & 0xFFFF) if ord(ch) <= 0xFF else ord(ch) for ch in text]
@@ -1138,7 +1104,6 @@ def patch_ffboot_suite(
 
     # 4. 扩展胶片转换表以分离 RA 和 ACROS 的界面编号。
     patch_film_conv_tables(buf, films, alloc_gvff_cave)
-    patch_legacy_reala_reads(buf)
 
     # 5. 扩容 4 张模式能力表 (0x264 / 0x26C / 0x26D / 0x26E) 并搬迁至 NEW_CAP_TABLES_VA
     cap_cursor = NEW_CAP_TABLES_VA

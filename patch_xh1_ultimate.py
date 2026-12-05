@@ -32,6 +32,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import patch_xh1_film_suite as base  # noqa: E402
+import patch_xh1_presets as presets  # noqa: E402
 import patch_xh1_standby as standby  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -70,8 +71,8 @@ NVRAM_BANK_STRIDE = 0x1704
 
 CCE_MAIN_OFF   = 0x0F20  # 0x010C7000+0xF20 == 0 (复位天然归零)
 CCFXB_MAIN_OFF = 0x0F21  # 0x010C7000+0xF21 == 0
-CCE_C17_OFF    = 0x0FA4  # 0xF24 + 0x80 (0x010A2AEC+slot*0x100+0x80 == 0)
-CCFXB_C17_OFF  = 0x0FA5  # 0xF24 + 0x81 (0x010A2AEC+slot*0x100+0x81 == 0)
+CCE_C17_OFF    = presets.PROFILE_MAIN_OFF + presets.CCE_OFF
+CCFXB_C17_OFF  = presets.PROFILE_MAIN_OFF + presets.CFXB_OFF
 
 # seg0 核心系统表地址
 SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
@@ -154,15 +155,15 @@ XH1_SH_EXIF_DEFAULT_VA = 0x018B7E58  # 原 0xEA000014 b 0x018B7EB0
 # ---------------------------------------------------------------------------
 WB_ITEM_ID      = 0x204
 WB_MAIN_OFF     = 0x243  # Main NVRAM 0x012F3050 + 0x243 (C1-C7 +0x0C，原生已在 C1-C7 白名单首项)
-WB_WA_UI_ID     = 12     # 自动 (白色优先) -> ConvTable 映射至原生 DevPara 0 (AUTO)
-WB_AA_UI_ID     = 13     # 自动 (氛围优先) -> ConvTable 映射至原生 DevPara 0 (AUTO)
+WB_WA_UI_ID     = 12     # 自动 (白色优先) -> 原生 AUTO 的 MODE=0 / DevPara=2
+WB_AA_UI_ID     = 13     # 自动 (氛围优先) -> 原生 AUTO 的 MODE=0 / DevPara=2
 WB_CONV_OLD_VA  = 0x00F1CB10
 WB_CAP_OLD_VA   = 0x00F15978
 WB_CAP_SLOT_VA  = 0x00F16E98  # CapTableIndex[35].ptr (item_id = 0x204 @ 0x00F16E94)
 WB_AUTO_SM_GVFF = 0x003EE678  # 原厂 36x36 AUTO 小图标 (0xFF00061D) GVFF 载体
 
 # seg1 阶段 B 2 处精确挂钩点
-XH1_AWB_OUT_HOOK_VA    = 0x01762FEC  # 原 0xE30B3B00 movw r3, #0xbb00 (0x0175D9FC 纯净输出后唯一出口)
+XH1_AWB_OUT_HOOK_VA    = 0x01762FEC  # 原 0xE30B3B00 movw r3, #0xbb00 (0x0175D9FC 成功返回后的输出路径)
 XH1_EXIF_WB_DEFAULT_VA = 0x018B8EE8  # 原 0xEA00001E b 0x018B8F68 (EXIF 0x1002 AUTO 出口)
 
 
@@ -1070,7 +1071,7 @@ def build_wb_small_gvff(buf: bytearray, text: str) -> dict:
 
 
 def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
-    """生成阶段 B 全部 2 个 seg1 代码桩（Liveview+S1+Still+RAF 共享 AWB WA/AA 自适应引擎 + EXIF 0x1002）。"""
+    """生成阶段 B 的 AWB wrapper 增益与 EXIF 0x1002 代码桩。"""
     insns: list[int] = []
     patches: list[tuple[int, int, int, str]] = []
     cur = lambda: start_va + len(insns) * 4
@@ -1251,8 +1252,8 @@ def patch_ffboot_ultimate(
     if any(buf[0x010C7000 + CCE_MAIN_OFF : 0x010C7000 + CCFXB_MAIN_OFF + 1]):
         raise ValueError("Main NVRAM ROM 默认模板 +0xF20/+0xF21 非零！")
     for slot in range(7):
-        if any(buf[0x010A2AEC + slot * 0x100 + 0x80 : 0x010A2AEC + slot * 0x100 + 0x82]):
-            raise ValueError(f"C1-C7 ROM 默认模板 slot {slot} +0x80/+0x81 非零！")
+        if any(buf[presets.DEFAULTS_VA + slot * 0x100 + presets.CCE_OFF : presets.DEFAULTS_VA + slot * 0x100 + presets.CFXB_OFF + 1]):
+            raise ValueError(f"C1-C7 ROM 默认模板 slot {slot} 扩展字节非零！")
 
     # 1. 加载默认配置并应用外部 JSON 覆写
     nc_curves_rgb, nc_template_icons = base.extract_gfx50s_nc_assets(gfx_dat)
@@ -1260,6 +1261,7 @@ def patch_ffboot_ultimate(
     stage_c = default_stage_c_config(use_chinese=use_chinese)
     stage_b = default_stage_b_config(use_chinese=use_chinese)
     extra_films = []
+    custom_presets = None
 
     if config_override is not None:
         ov = json.loads(config_override.read_text(encoding="utf-8"))
@@ -1277,6 +1279,7 @@ def patch_ffboot_ultimate(
         if "stage_b" in ov:
             stage_b.update(ov["stage_b"])
         extra_films = experimental_film_specs(ov, use_chinese)
+        custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
 
     for f in films:
@@ -1445,7 +1448,6 @@ def patch_ffboot_ultimate(
 
     # 4. 胶片 ConvTable 与能力表，及阶段 A 高光/阴影能力表
     base.patch_film_conv_tables(buf, films, alloc_entry2)
-    base.patch_legacy_reala_reads(buf)
 
     def expand_generic_cap_table(old_va: int, extra_vals: list[int], flags_8b: bytes) -> bytes:
         rows = bytearray()
@@ -1585,6 +1587,22 @@ def patch_ffboot_ultimate(
     base.wr_u32(buf, SEG0_NVRAM_WRITE_TBL + (CCE_ITEM_ID - 1) * 4,   w_cce_va,   expected=SEG0_NVRAM_W_DEFAULT, desc="NV_W[0x033]")
     base.wr_u32(buf, SEG0_NVRAM_WRITE_TBL + (CCFXB_ITEM_ID - 1) * 4, w_ccfxb_va, expected=SEG0_NVRAM_W_DEFAULT, desc="NV_W[0x039]")
 
+    # Native C1 copy has a fixed scalar list, separate from the menu whitelist.
+    # Append both effects and retain the native name/journal save that follows.
+    copy_va = alloc_seg0_code(presets.build_effect_copy_stub(seg0_cursor), "C17_EFFECT_COPY")
+    base.wr_u32(buf, presets.COPY_HOOK, base.enc_b(presets.COPY_HOOK, copy_va),
+                expected=0xE58D6000, desc="C1-C7 copy effects")
+    base.wr_u32(buf, presets.CURRENT_PROFILE_SIZE_VA, 0x96,
+                expected=0x94, desc="Current C1-C7 structure length")
+
+    if custom_presets is not None:
+        film_backup = dict(presets.STOCK_FILM_BACKUP)
+        film_backup.update({film["key"]: film["bkup_id"] for film in films})
+        presets.patch_defaults(buf, custom_presets, film_backup, half_steps=not stock_tone)
+        name_va = alloc_seg0_code(presets.build_default_name_stub(seg0_cursor), "C17_DEFAULT_NAMES")
+        base.wr_u32(buf, presets.NAME_HOOK, base.enc_b(presets.NAME_HOOK, name_va),
+                    expected=0xE1A00004, desc="C1-C7 ROM default names")
+
     # 5c. C1-C7 保存/加载白名单扩容（25 项 -> 27 项，追加 0x033 与 0x039）
     old_c17_wl = list(struct.unpack_from("<25H", buf, C17_WHITELIST_OLD_VA))
     if old_c17_wl[0] != 0x0204 or old_c17_wl[12] != 0x002F or old_c17_wl[-1] != 0x059C:
@@ -1712,7 +1730,7 @@ def patch_ffboot_ultimate(
                 base.wr_u32(buf, dva + 0x18, n_dva, expected=old_disp, desc=f"{gname} disp_ptr")
 
     # 5C. 阶段 B seg0 接入：扩容 White Balance (0x204) ConvTable (12->14 行) 与全部 5 个 WB 菜单节点
-    #     WA (12) / AA (13) 的 DevPara & Mode 均直接映射为 0 (原生 AUTO)，保证 50+ 系统模块 100% 原生兼容！
+    #     WA (12) / AA (13) 保留独立 BKUP，映射至原生 AUTO 的 MODE=0 / DevPara=2。
     wb_conv_rows = bytearray(buf[WB_CONV_OLD_VA : WB_CONV_OLD_VA + 12 * 16])
     if struct.unpack_from("<4I", buf, WB_CONV_OLD_VA + 12 * 16) != (0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF):
         raise ValueError("原厂 WB ConvTable 0x00F1CB10 长度异常")
@@ -1725,16 +1743,16 @@ def patch_ffboot_ultimate(
     # 扩充全部 5 个 WB 菜单节点（AUTO=0 之后紧接 WA=12、AA=13，完整保留 WB R/B 偏移微调子菜单！）
     wb_menu_groups = [
         ("WB IQ & MyMenu", [0x00F60CD0, 0x00F8ED18], 0x00F47CC0, 0x00F62010, [
-            (0,           WB_WA_UI_ID, 0x00F43450, (0x0484, msg_wa_title, msg_wa_desc, 0, wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0, 0)),
-            (WB_WA_UI_ID, WB_AA_UI_ID, 0x00F43450, (0x0484, msg_aa_title, msg_aa_desc, 0, wb_ico_ids["aa_sm"], 0, 0, 0, 0, 0, 0, 0)),
+            (0,           WB_WA_UI_ID, 0x00F435F0, (0x0484, msg_wa_title, msg_wa_desc, 0, wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0, 0)),
+            (WB_WA_UI_ID, WB_AA_UI_ID, 0x00F435F0, (0x0484, msg_aa_title, msg_aa_desc, 0, wb_ico_ids["aa_sm"], 0, 0, 0, 0, 0, 0, 0)),
         ]),
         ("WB C1-C7 Edit", [0x00F54C28], 0x00F41130, 0x00F9E810, [
             (0,           WB_WA_UI_ID, 0,          (0x0484, msg_wa_title, msg_wa_desc, 0, wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0, 0)),
             (WB_WA_UI_ID, WB_AA_UI_ID, 0,          (0x0484, msg_aa_title, msg_aa_desc, 0, wb_ico_ids["aa_sm"], 0, 0, 0, 0, 0, 0, 0)),
         ]),
         ("WB Fn Menu",    [0x00F31DC0], 0x00F51F48, 0x00F6ED70, [
-            (0,           WB_WA_UI_ID, 0x00F53768, (0x0484, 0,            msg_wa_desc, 0, wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0, 0)),
-            (WB_WA_UI_ID, WB_AA_UI_ID, 0x00F53768, (0x0484, 0,            msg_aa_desc, 0, wb_ico_ids["aa_sm"], 0, 0, 0, 0, 0, 0, 0)),
+            (0,           WB_WA_UI_ID, 0x00F53928, (0x0484, 0,            msg_wa_desc, 0, wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0, 0)),
+            (WB_WA_UI_ID, WB_AA_UI_ID, 0x00F53928, (0x0484, 0,            msg_aa_desc, 0, wb_ico_ids["aa_sm"], 0, 0, 0, 0, 0, 0, 0)),
         ]),
         ("WB Q-Menu",     [0x00F9CD98], 0x00F4CFB0, 0x00F5FAA8, [
             (0,           WB_WA_UI_ID, 0,          (0x0BDA, 0, 0, 0, wb_ico_ids["wa_q"], wb_ico_ids["wa_sm"], 0, 0, 0, 0, 0, 0)),
