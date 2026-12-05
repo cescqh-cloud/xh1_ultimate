@@ -1,0 +1,196 @@
+{
+  "baseline_head": "1ca525ab88c26b9d4d9b13cd70950f9ea314f263",
+  "hardware_verified": false,
+  "awb_imaging_fixed": false,
+  "groups_passed": 20,
+  "groups": [
+    {
+      "name": "original20_build",
+      "exit_code": 0
+    },
+    {
+      "name": "top_lcd_20",
+      "exit_code": 0
+    },
+    {
+      "name": "top_lcd_22_combined",
+      "exit_code": 0
+    },
+    {
+      "name": "full22_roundtrip",
+      "exit_code": 0
+    },
+    {
+      "name": "boot_settings",
+      "exit_code": 0
+    },
+    {
+      "name": "main_tone",
+      "exit_code": 0
+    },
+    {
+      "name": "standby30",
+      "exit_code": 0
+    },
+    {
+      "name": "custom_presets",
+      "exit_code": 0
+    },
+    {
+      "name": "extra_films",
+      "exit_code": 0
+    },
+    {
+      "name": "awb_pipeline",
+      "exit_code": 0
+    },
+    {
+      "name": "awb_known_bypass",
+      "exit_code": 0
+    },
+    {
+      "name": "wb_menu",
+      "exit_code": 0
+    },
+    {
+      "name": "wb_identity",
+      "exit_code": 0
+    },
+    {
+      "name": "wb_persistence",
+      "exit_code": 0
+    },
+    {
+      "name": "help_only22",
+      "exit_code": 0
+    },
+    {
+      "name": "help_combined22",
+      "exit_code": 0
+    },
+    {
+      "name": "help_english20",
+      "exit_code": 0
+    },
+    {
+      "name": "help_custom_comment20",
+      "exit_code": 0
+    },
+    {
+      "name": "stock_tone22",
+      "exit_code": 0
+    },
+    {
+      "name": "stock22_roundtrip",
+      "exit_code": 0
+    }
+  ],
+  "default_off_20_byte_identical": true,
+  "default_off_22_byte_identical": true,
+  "new_native_checks": {
+    "top_lcd_20": {
+      "sha256": "a9248a8923fc8f166a2e1d082541d284fe2cea7ace2582d4da9c275ce5660f35",
+      "counts": {
+        "stock_16": 32,
+        "native_cache_producer": 16,
+        "new_film": 32,
+        "unchanged_inputs": 4524,
+        "stale_cache": 1020,
+        "suppressed": 24,
+        "aspect_exclusion": 32,
+        "wide_live_ui": 32,
+        "unknown_modes": 472,
+        "native_enqueue_copy": 4,
+        "lookup_registers": 2946,
+        "lookup_descriptor": 24,
+        "fixed_bitmap": 24,
+        "lookup_base": 24,
+        "stock_resource_table": 1,
+        "native_pixels": 958,
+        "unknown_glyphs": 9,
+        "new_dimensions": 4,
+        "new_native_pixels": 336
+      },
+      "total": 10514
+    },
+    "top_lcd_22_combined": {
+      "sha256": "4ed7b38d49285f6424c006b2be9dd48345116be062d26e906aa12d8814c1e1e9",
+      "counts": {
+        "stock_16": 32,
+        "native_cache_producer": 24,
+        "new_film": 48,
+        "unchanged_inputs": 4476,
+        "stale_cache": 1530,
+        "suppressed": 36,
+        "aspect_exclusion": 48,
+        "wide_live_ui": 48,
+        "unknown_modes": 468,
+        "native_enqueue_copy": 6,
+        "lookup_registers": 2946,
+        "lookup_descriptor": 36,
+        "fixed_bitmap": 36,
+        "lookup_base": 36,
+        "stock_resource_table": 1,
+        "native_pixels": 958,
+        "unknown_glyphs": 7,
+        "new_dimensions": 6,
+        "new_native_pixels": 504
+      },
+      "total": 11246
+    }
+  },
+  "mutation_checks": [
+    {
+      "name": "native_height_bound",
+      "rejected": true,
+      "failures": 432,
+      "groups": [
+        "new_native_pixels"
+      ]
+    },
+    {
+      "name": "native_height_lookup",
+      "rejected": true,
+      "failures": 516,
+      "groups": [
+        "lookup_base",
+        "lookup_descriptor",
+        "new_native_pixels"
+      ]
+    },
+    {
+      "name": "native_width_lookup",
+      "rejected": true,
+      "failures": 240,
+      "groups": [
+        "lookup_base",
+        "lookup_descriptor",
+        "new_native_pixels"
+      ]
+    },
+    {
+      "name": "all_blank_bitmaps",
+      "rejected": true,
+      "failures": 36,
+      "groups": [
+        "fixed_bitmap"
+      ]
+    },
+    {
+      "name": "swapped_NC_RA_bitmaps",
+      "rejected": true,
+      "failures": 12,
+      "groups": [
+        "fixed_bitmap"
+      ]
+    },
+    {
+      "name": "swapped_weak_off_help",
+      "rejected": true,
+      "failures": [
+        "IQ FX Blue 的弱/关说明与档位不对应",
+        "C1–C7 FX Blue 的弱/关说明与档位不对应"
+      ]
+    }
+  ]
+}

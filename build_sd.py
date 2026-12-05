@@ -14,7 +14,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stock-sd", type=Path, required=True, help="含原版 ffboot.bin 和 ffsys.bin 的目录")
     parser.add_argument("--gfx-dat", type=Path, required=True, help="GFX 50S 4.52 的 GXUP0001.DAT")
-    parser.add_argument("--out", type=Path, default=Path("sd_build"), help="输出到新目录")
+    parser.add_argument("--out", type=Path, help="输出到新目录")
+    parser.add_argument("--experimental-top-lcd-film", action="store_true",
+                        help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
+    parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     args = parser.parse_args()
 
     stock_boot = args.stock_sd.resolve() / "ffboot.bin"
@@ -24,7 +27,12 @@ def main() -> None:
         if not source.is_file():
             parser.error(f"缺少输入文件 {source}")
 
-    output = args.out.resolve()
+    default_out = "sd_build"
+    if args.experimental_top_lcd_film:
+        default_out = "sd_top_lcd_film_experimental"
+    if args.distinct_effect_help:
+        default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
+    output = (args.out or Path(default_out)).resolve()
     if output.exists():
         parser.error(f"输出目录已存在，请指定新目录 {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +45,8 @@ def main() -> None:
             config_override=root / "xh1_ultimate_22_experimental.json",
             standby_seconds=30,
             tone_main_menu_only=True,
+            experimental_top_lcd_film=args.experimental_top_lcd_film,
+            distinct_effect_help=args.distinct_effect_help,
         )
         shutil.copyfile(stock_sys, staging / "ffsys.bin")
         sys_digest = hashlib.sha256((staging / "ffsys.bin").read_bytes()).hexdigest()
@@ -46,6 +56,10 @@ def main() -> None:
         )
         staging.rename(output)
     print(f"22 款胶片、主菜单半档及 30 秒熄屏待机已构建到 {output}")
+    if args.experimental_top_lcd_film:
+        print("肩屏胶片标识实验包：离线构建，真机待测。")
+    if args.distinct_effect_help:
+        print("效果菜单使用强 / 弱 / 关独立说明。")
 
 
 if __name__ == "__main__":

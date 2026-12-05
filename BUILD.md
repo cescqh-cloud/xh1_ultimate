@@ -1,4 +1,4 @@
-# X-H1 Ultimate 22 档 v1.1.3 测试版构建指南
+# X-H1 Ultimate 22 档 v1.1.4 测试版构建指南
 
 准备 Python 3.10 或更新版本。进入包含 `build_sd.py` 的构建工具目录。
 
@@ -7,15 +7,26 @@
 3. 执行下方命令。可以把输入参数换成实际路径，并为 `--out` 指定一个尚未存在的目录。
 
 ```sh
-python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build"
+python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build" --experimental-top-lcd-film --distinct-effect-help
 ```
 
 构建脚本应用 22 档配置、主菜单半档、30 秒熄屏待机和七组 C1–C7 默认配方，将两份启动文件与 `SHA256SUMS.txt` 写入 `sd_build`。要修改胶片参数或七组配方，编辑 `xh1_ultimate_22_experimental.json` 后再次运行构建；`patch_xh1_presets.py` 应与主脚本放在同一目录。
+
+v1.1.4 组合测试包同时启用照片肩屏标识与逐档帮助。`--experimental-top-lcd-film`、`--distinct-effect-help` 均默认关闭；省略两个开关生成原 v1.1.3 对照，单独保留其中一个则只测试对应功能。肩屏仅覆盖 P/S/A/M，原厂副显示屏设置中需选择胶片模拟图标项。[定位、资源和验证](docs/research/top-lcd-film/README.md)
 
 把 `sd_build` 内的 `ffsys.bin` 和 `ffboot.bin` 复制到 FAT32 测试卡根目录。开机组合键、退出 SD 启动和机内半档设置见 [README 使用教程](README.md#从测试卡启动和返回原厂)。
 
 七组配方需在机身「图像质量设置 → 编辑/保存自定义设置 → 选择对应 C 组 → 重设所有」分别载入。之后可修改保存；正常开机不会强制覆盖。WB R/B 微调沿用机身共享设置。
 
-发布配置的 `ffboot.bin` 大小为 51,232,768 字节，SHA-256 为 `0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584`；`ffsys.bin` 为 2,048 字节，SHA-256 为 `d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693`。
+所有以下 `ffboot.bin` 均为 51,232,768 字节：
 
-离线回归和受控 AA 检查命令见 [README](README.md#运行离线验收)，方法及证据范围见 [v1.1.3 研究](docs/research/v1.1.3/README.md)。发布版尚待真机冷启动、LCD/EVF 熄屏唤醒及实际闪存保存复测。
+| 构建 | SHA-256 |
+| --- | --- |
+| v1.1.4 组合（两个开关） | `4ed7b38d49285f6424c006b2be9dd48345116be062d26e906aa12d8814c1e1e9` |
+| 仅肩屏 | `8ed54c3e9dba4587ffa6f4cf7076afd60acfd66424f5fff4044f191af6dd8535` |
+| 仅逐档帮助 | `e681aae40b4c449888ae6e60d4a22ff1a5800b173e566fac592cc8e611d35e51` |
+| 两个新开关关闭（v1.1.3 对照） | `0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584` |
+
+`ffsys.bin` 沿用原件，2,048 字节，SHA-256 `d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693`。
+
+离线回归和受控 AA 检查命令见 [README](README.md#运行离线验收)，本版结果及图片见 [v1.1.4 研究](docs/research/v1.1.4/README.md)。**离线通过，真机待测。** WA/AA 成像旁路、当前效果值的重启恢复和 X-H1 启动提速未由本版修复。

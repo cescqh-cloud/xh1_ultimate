@@ -34,6 +34,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import patch_xh1_film_suite as base  # noqa: E402
 import patch_xh1_presets as presets  # noqa: E402
 import patch_xh1_standby as standby  # noqa: E402
+import patch_xh1_top_lcd as top_lcd  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. 全固件安全黄金空洞布局（已实锤全零、0 引用、MMU 映射区内）
@@ -1246,12 +1247,16 @@ def patch_ffboot_ultimate(
     standby_seconds: int = 0,
     stock_tone: bool = False,
     tone_main_menu_only: bool = False,
+    experimental_top_lcd_film: bool = False,
+    distinct_effect_help: bool = False,
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
         raise ValueError(f"ffboot.bin 大小不足: {len(buf):,} B")
     if stock_tone and tone_main_menu_only:
         raise ValueError("整数档构建和主菜单半档构建只能选择一项")
+    if experimental_top_lcd_film and hashlib.sha256(buf).hexdigest() != top_lcd.STOCK_SHA256:
+        raise ValueError("肩屏实验补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
     if standby_seconds:
         if standby_seconds not in standby.TIMEOUTS:
             raise ValueError(f"拍摄待机时间应为 {standby.TIMEOUTS} 秒")
@@ -1464,6 +1469,18 @@ def patch_ffboot_ultimate(
     msg_aa_title = add_msg(stage_b["aa_title"],   wb_title_props)
     msg_aa_desc  = add_msg(stage_b["aa_comment"], wb_desc_props)
 
+    # Append only when requested: existing IDs and default binary stay intact.
+    effect_help = {"cce": (msg_cce_desc,) * 3, "ccfxb": (msg_ccfxb_desc,) * 3}
+    if distinct_effect_help:
+        help_text = {
+            "cce": ("略微加深高饱和色阶调", "关闭色彩效果") if use_chinese
+                   else ("Mild color gradation", "Disable Color Chrome"),
+            "ccfxb": ("略微加深蓝色阶调", "关闭蓝色增强") if use_chinese
+                     else ("Mild blue enhancement", "Disable blue enhancement"),
+        }
+        for key, strong in (("cce", msg_cce_desc), ("ccfxb", msg_ccfxb_desc)):
+            effect_help[key] = (strong, *(add_msg(text, grain_desc_props) for text in help_text[key]))
+
     max_msg_id = next_msg_id - 1
     base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_CAVE_END, NEW_MSG_EXT_VA, bytes(msg_ext_blob), "NEW_MSG_EXT")
     for va in base.MSG_EXT_BASE_REFS:
@@ -1644,17 +1661,14 @@ def patch_ffboot_ultimate(
     sub_val_3level_blob = struct.pack("<8I", 2, 0, 1, 0, 0, 0, 0x7FFFFFFE, 0)
     sub_val_3level_va = alloc_entry2(sub_val_3level_blob, "SUB_VAL_STRONG_WEAK_OFF")
 
-    def make_3level_disp(desc_msg_id: int) -> bytes:
-        rows = [
-            struct.pack("<12I", 0, MSG_FUJI_STRONG, desc_msg_id, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-            struct.pack("<12I", 0, MSG_FUJI_WEAK,   desc_msg_id, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-            struct.pack("<12I", 0, MSG_FUJI_OFF,    desc_msg_id, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-            struct.pack("<12I", *([0xFFFFFFFF] * 12)),
-        ]
+    def make_3level_disp(help_ids: tuple[int, int, int]) -> bytes:
+        rows = [struct.pack("<12I", 0, title, help_id, *([0] * 9))
+                for title, help_id in zip((MSG_FUJI_STRONG, MSG_FUJI_WEAK, MSG_FUJI_OFF), help_ids)]
+        rows.append(struct.pack("<12I", *([0xFFFFFFFF] * 12)))
         return b"".join(rows)
 
-    disp_cce_va   = alloc_entry2(make_3level_disp(msg_cce_desc),   "DISP_CCE_3LEVEL")
-    disp_ccfxb_va = alloc_entry2(make_3level_disp(msg_ccfxb_desc), "DISP_CCFXB_3LEVEL")
+    disp_cce_va   = alloc_entry2(make_3level_disp(effect_help["cce"]),   "DISP_CCE_3LEVEL")
+    disp_ccfxb_va = alloc_entry2(make_3level_disp(effect_help["ccfxb"]), "DISP_CCFXB_3LEVEL")
 
     # 克隆原厂 Grain_IQ (0x00F680E0, 32 B) 与 Grain_C17 (0x00F95A20, 32 B) 构造 4 个原生级菜单节点
     def clone_menu_node(tmpl_va: int, item_id: int, val_va: int, disp_va: int, node_id: int) -> bytes:
@@ -1915,6 +1929,17 @@ def patch_ffboot_ultimate(
         for va, old, target, desc in standby_hooks:
             base.wr_u32(buf, va, base.enc_b(va, target, link=True), expected=old, desc=desc)
 
+    top_lcd_info = None
+    if experimental_top_lcd_film:
+        resources, resource_patches, top_lcd_info = top_lcd.build_resources(seg0_cursor, films)
+        alloc_seg0_code(resources, "TOP_LCD_FILM_RESOURCES")
+        templates_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
+        selectors, selector_patches = top_lcd.build_selectors(seg1_head_cursor, films, templates_va)
+        top_lcd_info['selector_va'] = hex(alloc_seg1_head(selectors, "TOP_LCD_FILM_SELECTORS"))
+        top_lcd_info['templates_va'] = hex(templates_va)
+        for va, old, new, desc in (*resource_patches, *selector_patches):
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+
     ffboot_out.parent.mkdir(parents=True, exist_ok=True)
     ffboot_out.write_bytes(buf)
 
@@ -1924,6 +1949,8 @@ def patch_ffboot_ultimate(
         "total_icons": total_icons,
         "experimental_films": [f["title"] for f in extra_films],
         "standby_seconds": standby_seconds,
+        "experimental_top_lcd_film": top_lcd_info,
+        "distinct_effect_help": distinct_effect_help,
         "max_ico_id": hex(0xFF000000 | max_ico_id),
         "max_msg_id": hex(max_msg_id),
         "gvff_free_bytes": base.GVFF_CAVE_END - gvff_cursor,
@@ -1998,6 +2025,10 @@ def main() -> None:
     tone_group.add_argument("--tone-main-menu-only", action="store_true",
                             help="保留主菜单及 C1–C7 的半档高光与阴影，Q 使用整数档")
     parser.add_argument("--export-json", type=Path, default=None, help="导出完整可调参 JSON")
+    parser.add_argument("--experimental-top-lcd-film", action="store_true",
+                        help="实验性照片肩屏胶片标识（默认关闭，真机待测）")
+    parser.add_argument("--distinct-effect-help", action="store_true",
+                        help="修正色彩效果/彩色铬蓝三档帮助文字（默认关闭，单独对照）")
     args = parser.parse_args()
 
     use_cn = not args.en
@@ -2006,7 +2037,9 @@ def main() -> None:
 
     info = patch_ffboot_ultimate(args.ffboot_in, args.gfx_dat, args.output, use_chinese=use_cn,
                                 config_override=args.config_json, standby_seconds=args.standby_seconds,
-                                stock_tone=args.stock_tone, tone_main_menu_only=args.tone_main_menu_only)
+                                stock_tone=args.stock_tone, tone_main_menu_only=args.tone_main_menu_only,
+                                experimental_top_lcd_film=args.experimental_top_lcd_film,
+                                distinct_effect_help=args.distinct_effect_help)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
     tone = "原厂整数档" if args.stock_tone else "0.5 档"
@@ -2017,6 +2050,10 @@ def main() -> None:
         print(f"  拍摄熄屏待机 {info['standby_seconds']} 秒（真机测试版）")
     if args.tone_main_menu_only:
         print("  半档入口     图像质量菜单与 C1–C7，Q 菜单采用原厂整数档")
+    if info['experimental_top_lcd_film']:
+        print(f"  肩屏实验     {json.dumps(info['experimental_top_lcd_film'], ensure_ascii=False)}")
+    if args.distinct_effect_help:
+        print("  效果说明     强 / 弱 / 关使用独立帮助文字")
     print(f"  输出镜像     : {args.output} ({info['output_size']:,} B)")
     print(f"  SHA-256      : {info['output_sha256']}")
     print(f"  GVFF 图标    : {info['total_icons']} 个（上限 {info['max_ico_id']}）")
