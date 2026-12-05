@@ -1,4 +1,4 @@
-# X-H1 Ultimate 22 档 v1.1.4 测试版构建指南
+# X-H1 Ultimate 22 档 v1.1.4 构建指南
 
 准备 Python 3.10 或更新版本。进入包含 `build_sd.py` 的构建工具目录。
 
@@ -12,7 +12,7 @@ python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_buil
 
 构建脚本应用 22 档配置、主菜单半档、30 秒熄屏待机和七组 C1–C7 默认配方，将两份启动文件与 `SHA256SUMS.txt` 写入 `sd_build`。要修改胶片参数或七组配方，编辑 `xh1_ultimate_22_experimental.json` 后再次运行构建；`patch_xh1_presets.py` 应与主脚本放在同一目录。
 
-v1.1.4 组合测试包同时启用照片肩屏标识与逐档帮助。`--experimental-top-lcd-film`、`--distinct-effect-help` 均默认关闭；省略两个开关生成原 v1.1.3 对照，单独保留其中一个则只测试对应功能。肩屏仅覆盖 P/S/A/M，原厂副显示屏设置中需选择胶片模拟图标项。[定位、资源和验证](docs/research/top-lcd-film/README.md)
+v1.1.4 固件包同时启用照片肩屏标识与逐档帮助。`--experimental-top-lcd-film`、`--distinct-effect-help` 均默认关闭；省略两个开关生成原 v1.1.3 对照，单独保留其中一个则只测试对应功能。肩屏仅覆盖 P/S/A/M，原厂副显示屏设置中需选择胶片模拟图标项。[定位、资源和验证](docs/research/top-lcd-film/README.md)
 
 把 `sd_build` 内的 `ffsys.bin` 和 `ffboot.bin` 复制到 FAT32 测试卡根目录。开机组合键、退出 SD 启动和机内半档设置见 [README 使用教程](README.md#从测试卡启动和返回原厂)。
 

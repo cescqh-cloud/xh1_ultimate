@@ -1,10 +1,10 @@
 # Fujifilm X-H1 (Ver. 2.15) Ultimate 增强固件
 
-适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.4 测试版新增照片肩屏的六款胶片标识，修正色彩效果和彩色铬蓝的三档帮助说明；保留 22 款照片胶片、主菜单半档、白平衡实验菜单、30 秒熄屏待机和七组 C1–C7 默认配方。
+适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.4新增照片肩屏的六款胶片标识，修正色彩效果和彩色铬蓝的三档帮助说明；保留 22 款照片胶片、主菜单半档、白平衡实验菜单、30 秒熄屏待机和七组 C1–C7 默认配方。
 
-[下载 v1.1.4 SD 组合测试包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_22Film_v1.1.4_SD_Test.zip) · [构建工具](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_22Film_v1.1.4_Builder.zip) · [研究与图片](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_v1.1.4_Research.zip) · [发布说明与单项对照包](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.4)
+[下载 v1.1.4](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_v1.1.4.zip) · [发布说明](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.4) · [图片与研究](docs/research/v1.1.4/README.md) · [源码构建](BUILD.md)
 
-v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M 显示 NC / EB / NN / RA / FC / P4。20 档仅启用前四款。C 档编号暂不显示。两个新构建开关默认关闭，关闭时与相同配置的 v1.1.3 逐字节一致；下载的组合测试包已开启两项。[更新日志](CHANGELOG.md) · [本版研究与图片](docs/research/v1.1.4/README.md) · [v1.1.3 基础修复](docs/releases/v1.1.3.md)
+v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M 显示 NC / EB / NN / RA / FC / P4。20 档仅启用前四款。C 档编号暂不显示。两个新构建开关默认关闭，关闭时与相同配置的 v1.1.3 逐字节一致；发布包已开启两项。[更新日志](CHANGELOG.md) · [本版研究与图片](docs/research/v1.1.4/README.md) · [v1.1.3 基础修复](docs/releases/v1.1.3.md)
 
 **白平衡：修正 WA/AA 的微调入口，并修复普通 P/S/A/M 下菜单刷新将 WA/AA 误显示为 AUTO 的问题；该显示路径没有把保存值清零。另发现缓存增益处理可绕过旧增益钩子，成像覆盖仍有未修复缺口，不能把菜单显示正常等同真机效果验收。**
 
@@ -26,7 +26,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 | --- | --- | --- |
 | **Base：20 款独立胶片模拟** | 保留全部原厂 16 款，独立新增 **Classic Neg. (NC)**、**ETERNA Bleach Bypass (EB)**、**Nostalgic Neg. (NN)**、**REALA ACE (RA)** | Liveview / 直出 / 机内 RAW / 胶片包围全支持；20 个官方风 GVFF 矢量图标 + 简体中文标题与简介 + 官方 EXIF `0x1401` (`0x800..0xB00`) |
 | **22 款胶片实验配置** | 独立新增 **FORTE CHROME (FC)** 和 **PORTRA 400 (P4)** | 照片 Q 菜单与三组胶片包围各有 22 项。110 对 RAW/JPEG 的风格观察见研究文档；尚未完成标准灰阶标定及官方色彩匹配验证 |
-| **v1.1.4 肩屏标识实验** | P/S/A/M 的 NC / EB / NN / RA / FC / P4 固定标识 | 复用 32×26 原图标位；原厂 16 款、录像及未知回退保留；构建开关默认关闭 |
+| **v1.1.4 肩屏标识** | P/S/A/M 的 NC / EB / NN / RA / FC / P4 固定标识 | 复用 32×26 原图标位；原厂 16 款、录像及未知回退保留；构建开关默认关闭 |
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
 | **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项接入图像质量菜单和 C1–C7；v1.1.4 可启用逐档帮助。预设读写有离线覆盖，当前效果的冷启动恢复仍有独立缺口 |
 | **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | 22 档发布包在图像质量菜单和 C1–C7 使用半档，Q 拨轮使用整数档。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
@@ -105,13 +105,13 @@ xh1_ultimate/
 
 ### 方式一　直接使用发布包
 
-1. 下载并解压 v1.1.4 SD 组合测试包，取出 `ffsys.bin` 和 `ffboot.bin`。压缩包中的 `SHA256SUMS.txt` 可用于核对文件；发布页另有纯肩屏和纯说明对照包。[下载 SD 组合测试包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_22Film_v1.1.4_SD_Test.zip)
+1. 下载并解压 v1.1.4，取出 `ffsys.bin` 和 `ffboot.bin`。包内 `SHA256SUMS.txt` 用于核对启动文件。[下载固件](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_v1.1.4.zip)
 2. 准备一张 **FAT32、MBR** 的测试 SD 卡。若需格式化，先备份卡里的照片和其他文件。已有能用 FujiMod 启动的测试卡可直接复用。
 3. 把两份 `.bin` 文件一起复制到 SD 卡最外层，再按下面的机身步骤开机。若只收到单独的 `ffboot.bin`，先按方式二的第 2 步生成同机型 2.15 的 `ffsys.bin`。
 
 ### 方式二　自己生成
 
-1. 安装 **Python 3.10 或更新版本**，解压构建工具包，进入含 `build_sd.py` 的目录。[下载构建工具](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_22Film_v1.1.4_Builder.zip)
+1. 安装 **Python 3.10 或更新版本**，下载仓库源码，进入含 `build_sd.py` 的目录。[源码与构建说明](BUILD.md)
 2. 取得 X-H1 2.15 官方固件 `FWUP0015.DAT`，在 FujiMod Recovery 中选择该文件。把页面生成的原版 `ffsys.bin` 和 `ffboot.bin` 下载到电脑上的同一目录，例如 `stock_sd`。完成这一步即可开始构建。[X-H1 2.15 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-h1/) · [FujiMod Recovery](https://fujimod.com/recovery/)
 3. 下载 **GFX 50S 4.52** 的 `GXUP0001.DAT`，放到 `build_sd.py` 同一目录供脚本提取色彩资源。[GFX 50S 4.52 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/gfx-50s/)
 4. 执行下方命令。如果输入文件保存在其他位置，将参数换成对应路径。`sd_build` 是新建的输出目录。

@@ -26,7 +26,7 @@
 
 ![沿用参数的六款胶片 RGB 控制点中文概览](../v1.1.3/curve_profiles.jpg)
 
-v1.1.4 未改变这些矩阵、曲线或配方。以下图片随 Release 单独提供，也保留在仓库和研究包内：
+v1.1.4 未改变这些矩阵、曲线或配方。以下图片保留在仓库。Release 仅提供一个固件包：
 
 - [曲线中文概览 JPG](../v1.1.3/curve_profiles.jpg)
 - [控制点 PNG](../v1.1.3/curve_control_points.png) · [控制点 SVG](../v1.1.3/curve_control_points.svg)
