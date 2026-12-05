@@ -169,6 +169,18 @@ def verify(image: bytes, filename: str = "ffboot.bin") -> dict[str, object]:
             "journal_bkup": journal_value, "setter_calls": calls,
             "mock_calls": mocks, "valid": valid,
         })
+    refreshes: list[dict[str, object]] = []
+    for scene in range(0x21, 0x25):
+        machine.uc.mem_write(PHOTO_CONTEXT, bytes([scene]))
+        for ui in (0, 12, 13):
+            machine.call(0x0172C4DC, 0x204, ui, stop=0x0172E454)
+            refreshed = machine.call(0x01734E7C, 0x204)
+            saved = machine.uc.mem_read(MAIN + WB_OFFSET, 1)[0]
+            valid = refreshed == saved == machine.journal[WB_OFFSET] == ui
+            if not valid:
+                failures.append(f"scene {scene:#x} UI {ui}: native menu refresh returned {refreshed}, saved {saved}")
+            refreshes.append({"scene": scene, "ui": ui, "refreshed_ui": refreshed,
+                              "main_bkup": saved, "valid": valid})
     return {
         "firmware": filename, "size": len(image),
         "sha256": hashlib.sha256(image).hexdigest(),
@@ -178,7 +190,7 @@ def verify(image: bytes, filename: str = "ffboot.bin") -> dict[str, object]:
             "ui_commit_start": "0x0172C4DC", "ui_commit_stop_before_notifications": "0x0172E454",
         },
         "not_covered": ["fine-tune exit", "menu exit", "half-press", "C-slot switching", "reboot", "physical flash", "display/ISP notifications"],
-        "menus": menus, "commits": commits,
+        "menus": menus, "commits": commits, "refreshes": refreshes,
         "failures": failures, "checks_passed": not failures,
     }
 

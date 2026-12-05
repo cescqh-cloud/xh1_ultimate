@@ -1,7 +1,7 @@
 {
   "firmware": "ffboot.bin",
   "size": 51232768,
-  "sha256": "bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6",
+  "sha256": "0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584",
   "scope": "Original ARM child readers and native UI WB commit segment. Current descriptor/row and RAM initialized; memcpy, memset and journal boundary modeled. Not the complete key-event or camera pipeline.",
   "native_functions": {
     "child_kind": "0x0157BD48",
@@ -294,6 +294,92 @@
           "offset": 16
         }
       ],
+      "valid": true
+    }
+  ],
+  "refreshes": [
+    {
+      "scene": 33,
+      "ui": 0,
+      "refreshed_ui": 0,
+      "main_bkup": 0,
+      "valid": true
+    },
+    {
+      "scene": 33,
+      "ui": 12,
+      "refreshed_ui": 12,
+      "main_bkup": 12,
+      "valid": true
+    },
+    {
+      "scene": 33,
+      "ui": 13,
+      "refreshed_ui": 13,
+      "main_bkup": 13,
+      "valid": true
+    },
+    {
+      "scene": 34,
+      "ui": 0,
+      "refreshed_ui": 0,
+      "main_bkup": 0,
+      "valid": true
+    },
+    {
+      "scene": 34,
+      "ui": 12,
+      "refreshed_ui": 12,
+      "main_bkup": 12,
+      "valid": true
+    },
+    {
+      "scene": 34,
+      "ui": 13,
+      "refreshed_ui": 13,
+      "main_bkup": 13,
+      "valid": true
+    },
+    {
+      "scene": 35,
+      "ui": 0,
+      "refreshed_ui": 0,
+      "main_bkup": 0,
+      "valid": true
+    },
+    {
+      "scene": 35,
+      "ui": 12,
+      "refreshed_ui": 12,
+      "main_bkup": 12,
+      "valid": true
+    },
+    {
+      "scene": 35,
+      "ui": 13,
+      "refreshed_ui": 13,
+      "main_bkup": 13,
+      "valid": true
+    },
+    {
+      "scene": 36,
+      "ui": 0,
+      "refreshed_ui": 0,
+      "main_bkup": 0,
+      "valid": true
+    },
+    {
+      "scene": 36,
+      "ui": 12,
+      "refreshed_ui": 12,
+      "main_bkup": 12,
+      "valid": true
+    },
+    {
+      "scene": 36,
+      "ui": 13,
+      "refreshed_ui": 13,
+      "main_bkup": 13,
       "valid": true
     }
   ],

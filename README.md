@@ -6,7 +6,7 @@
 
 v1.1.3 恢复原厂设置读取入口，移除 v1.1.2 的错误 RA 跨段钩子，保留旧 RA 保存值，并修正 ACROS 红滤镜被误认。修复进入拍摄状态时待机漏计时，以及 C1–C7 名称与色彩效果互相覆盖、保存载入遗漏的问题。[更新日志](CHANGELOG.md) · [研究与验证](docs/research/v1.1.3/README.md)
 
-**白平衡已知问题：WA 白色优先和 AA 氛围优先的菜单微调入口已修正，但发现缓存增益处理可绕过旧增益钩子，两模式的成像问题仍未修复。直接调用增益桩的受控结果不能证明真机可用。**
+**白平衡：修正 WA/AA 的微调入口，并修复普通 P/S/A/M 下菜单刷新将 WA/AA 误显示为 AUTO 的问题；该显示路径没有把保存值清零。另发现缓存增益处理可绕过旧增益钩子，成像覆盖仍有未修复缺口，不能把菜单显示正常等同真机效果验收。**
 
 本版已通过离线 ARM 回归及构建一致性检查；冷启动、真实 LCD/EVF 熄屏和唤醒、实际闪存写入仍需真机复测。30 秒功能是熄屏待机，机身「自动关机」可保持为「关」。
 
@@ -21,7 +21,7 @@ v1.1.3 恢复原厂设置读取入口，移除 v1.1.2 的错误 RA 跨段钩子�
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
 | **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项设置均接入图像质量菜单和 C1–C7，支持独立保存与复位 |
 | **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | 22 档发布包在图像质量菜单和 C1–C7 使用半档，Q 拨轮使用整数档。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
-| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 修正 IQ/MyMenu/Fn 的原厂微调节点，五处菜单及设置提交回归通过。受控暖光计算会改变 R/B、保持 G，日光输入直通；缓存增益路径仍有旁路，WA/AA 成像问题未修复 |
+| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 修正微调节点与 P/S/A/M 菜单刷新身份，保留原厂 MODE=0。受控暖光计算会改变 R/B、保持 G，日光输入直通；缓存增益路径仍有旁路，成像覆盖未完成 |
 | **全参数 JSON 微调** | 自定义胶片色调、彩色铬蓝力度、WA/AA 暖光拐点与强度暴露在 JSON 配置 | 改完 JSON 后一条命令重编，可调整直出配方 |
 
 ### 新增矢量图标预览（离线 GVFF 渲染）
@@ -67,6 +67,8 @@ xh1_ultimate/
 │   ├── verify_custom_presets.py # C1-C7 重置、保存、载入与版本迁移
 │   ├── verify_awb_pipeline.py   # 原生读写链与受控 AWB / EXIF 执行
 │   ├── verify_wb_menu.py        # 原厂微调节点与菜单设置提交
+│   ├── verify_wb_identity.py    # 全部 WB 选项的原厂菜单 actor 刷新
+│   ├── verify_wb_persistence.py # WA/AA 的 C1-C7 保存、载入和模型重建
 │   ├── verify_awb_integration.py # 复现缓存增益绕过 WA/AA 的已知问题
 │   └── verify_ultimate_all.py   # 全维度离线验收脚本（反汇编、白点守恒、色温仿真、图标往返、JSON 回环）
 ├── docs/
@@ -186,12 +188,14 @@ python scripts/verify_boot_settings.py sd_ultimate_22/ffboot.bin
 python scripts/verify_custom_presets.py sd_ultimate_22/ffboot.bin --presets
 python scripts/verify_awb_pipeline.py sd_ultimate_22/ffboot.bin --output awb_results.json
 python scripts/verify_wb_menu.py sd_ultimate_22/ffboot.bin --output wb_menu_results.json
+python scripts/verify_wb_identity.py sd_ultimate_22/ffboot.bin --output wb_identity_results.json
+python scripts/verify_wb_persistence.py sd_ultimate_22/ffboot.bin --output wb_persistence_results.json
 python scripts/verify_awb_integration.py sd_ultimate_22/ffboot.bin --output awb_integration_results.json
 ```
 
 基础验收会重新构建镜像并比对 SHA-256。22 档发布包的离线检查覆盖 34 个扩展 GVFF 图标、140 组 RA/ACROS 保存值往返、CC 和 NH 的彩色铬蓝保护、FC/P4 成像参数、半档、待机状态迁移与到期竞态，以及 C1–C7 名称、保存载入、默认重设和版本迁移。20 档也可用基础验收脚本，传入对应镜像和配置。
 
-直接 AWB 检查执行读写、转换、增益及 EXIF 指令，但测量结果和底层接口采用受控输入。菜单检查在显示/ISP 通知前截停；集成研究在原厂校准函数入口截停，复现缓存增益不经过 WA/AA 钩子。集成研究脚本退出 0 表示已知旁路被成功复现，**不表示 WA/AA 已修复**。[证据与复测步骤](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
+直接 AWB 检查执行读写、转换、增益及 EXIF 指令，但测量结果和底层接口采用受控输入。菜单提交在显示/ISP 通知前截停；身份检查另执行真实菜单 actor 至选中行写入，覆盖 P/S/A/M × 全部 14 个 WB 选项。C1–C7 检查执行原厂复制、模型重建和显示读取。集成研究在校准入口复现缓存增益旁路，退出 0 只表示旁路成功复现，**不表示成像覆盖已修复**。[证据与复测步骤](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
 
 ## 静态照片 HDR 研究
 

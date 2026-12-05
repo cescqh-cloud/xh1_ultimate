@@ -1,0 +1,301 @@
+{
+  "image": "ffboot.bin",
+  "sha256": "0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584",
+  "scope": "Verify WA/AA UI identity and native C1-C7 copy/model rebuild in ARM.\n\nPlace beside verify_wb_menu.py; requires Unicorn. Memory helpers and journal\nI/O are controlled boundaries. The native UI commit, C copy, model rebuild and\ngetter execute. No camera, complete event loop, physical flash or imaging test.\n",
+  "hardware_verified": false,
+  "imaging_effect_verified": false,
+  "native_generic_inverse_unchanged": [
+    {
+      "ui": 12,
+      "native_mode": 0,
+      "generic_inverse_ui": 0
+    },
+    {
+      "ui": 13,
+      "native_mode": 0,
+      "generic_inverse_ui": 0
+    }
+  ],
+  "photo_identity": [
+    {
+      "context": 33,
+      "selected_ui": 0,
+      "main_bkup": 0,
+      "native_mode": 0,
+      "display_ui": 0
+    },
+    {
+      "context": 33,
+      "selected_ui": 12,
+      "main_bkup": 12,
+      "native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "context": 33,
+      "selected_ui": 13,
+      "main_bkup": 13,
+      "native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "context": 34,
+      "selected_ui": 0,
+      "main_bkup": 0,
+      "native_mode": 0,
+      "display_ui": 0
+    },
+    {
+      "context": 34,
+      "selected_ui": 12,
+      "main_bkup": 12,
+      "native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "context": 34,
+      "selected_ui": 13,
+      "main_bkup": 13,
+      "native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "context": 35,
+      "selected_ui": 0,
+      "main_bkup": 0,
+      "native_mode": 0,
+      "display_ui": 0
+    },
+    {
+      "context": 35,
+      "selected_ui": 12,
+      "main_bkup": 12,
+      "native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "context": 35,
+      "selected_ui": 13,
+      "main_bkup": 13,
+      "native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "context": 36,
+      "selected_ui": 0,
+      "main_bkup": 0,
+      "native_mode": 0,
+      "display_ui": 0
+    },
+    {
+      "context": 36,
+      "selected_ui": 12,
+      "main_bkup": 12,
+      "native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "context": 36,
+      "selected_ui": 13,
+      "main_bkup": 13,
+      "native_mode": 0,
+      "display_ui": 13
+    }
+  ],
+  "unchanged_behavior_controls": [
+    {
+      "context": 0,
+      "item": 516,
+      "native_mode": 0,
+      "saved_bkup": 13,
+      "display_ui": 0,
+      "expected": 0
+    },
+    {
+      "context": 29,
+      "item": 516,
+      "native_mode": 0,
+      "saved_bkup": 13,
+      "display_ui": 0,
+      "expected": 0
+    },
+    {
+      "context": 31,
+      "item": 516,
+      "native_mode": 0,
+      "saved_bkup": 13,
+      "display_ui": 0,
+      "expected": 0
+    },
+    {
+      "context": 32,
+      "item": 516,
+      "native_mode": 0,
+      "saved_bkup": 13,
+      "display_ui": 0,
+      "expected": 0
+    },
+    {
+      "context": 44,
+      "item": 516,
+      "native_mode": 0,
+      "saved_bkup": 13,
+      "display_ui": 13,
+      "expected": 13
+    },
+    {
+      "context": 33,
+      "item": 516,
+      "native_mode": 1,
+      "saved_bkup": 13,
+      "display_ui": 5,
+      "expected": 5
+    },
+    {
+      "context": 33,
+      "item": 516,
+      "native_mode": 7,
+      "saved_bkup": 13,
+      "display_ui": 11,
+      "expected": 11
+    },
+    {
+      "context": 33,
+      "item": 516,
+      "native_mode": 11,
+      "saved_bkup": 13,
+      "display_ui": 4,
+      "expected": 4
+    },
+    {
+      "context": 33,
+      "item": 517,
+      "native_mode": 0,
+      "saved_item204_bkup": 13,
+      "display_ui": 0,
+      "expected": 0
+    }
+  ],
+  "c1_c7_copy_and_model_rebuild": [
+    {
+      "slot": 1,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 1,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 2,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 2,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 3,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 3,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 4,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 4,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 5,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 5,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 6,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 6,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    },
+    {
+      "slot": 7,
+      "saved_ui": 12,
+      "profile_bkup": 12,
+      "reloaded_main_bkup": 12,
+      "rebuilt_native_mode": 0,
+      "display_ui": 12
+    },
+    {
+      "slot": 7,
+      "saved_ui": 13,
+      "profile_bkup": 13,
+      "reloaded_main_bkup": 13,
+      "rebuilt_native_mode": 0,
+      "display_ui": 13
+    }
+  ],
+  "not_covered": [
+    "complete key-event loop",
+    "physical flash",
+    "reboot",
+    "AWB imaging"
+  ],
+  "failures": [],
+  "checks_passed": true
+}

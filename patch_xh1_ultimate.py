@@ -162,9 +162,10 @@ WB_CAP_OLD_VA   = 0x00F15978
 WB_CAP_SLOT_VA  = 0x00F16E98  # CapTableIndex[35].ptr (item_id = 0x204 @ 0x00F16E94)
 WB_AUTO_SM_GVFF = 0x003EE678  # 原厂 36x36 AUTO 小图标 (0xFF00061D) GVFF 载体
 
-# seg1 阶段 B 2 处精确挂钩点
+# seg1 阶段 B 精确挂钩点
 XH1_AWB_OUT_HOOK_VA    = 0x01762FEC  # 原 0xE30B3B00 movw r3, #0xbb00 (0x0175D9FC 成功返回后的输出路径)
 XH1_EXIF_WB_DEFAULT_VA = 0x018B8EE8  # 原 0xEA00001E b 0x018B8F68 (EXIF 0x1002 AUTO 出口)
+XH1_WB_UI_HOOK_VA      = 0x0173644C  # 原 0xE3500F81 cmp r0, #0x204
 
 
 # ---------------------------------------------------------------------------
@@ -1071,7 +1072,7 @@ def build_wb_small_gvff(buf: bytearray, text: str) -> dict:
 
 
 def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
-    """生成阶段 B 的 AWB wrapper 增益与 EXIF 0x1002 代码桩。"""
+    """生成阶段 B 的 AWB、EXIF 与拍照菜单身份代码桩。"""
     insns: list[int] = []
     patches: list[tuple[int, int, int, str]] = []
     cur = lambda: start_va + len(insns) * 4
@@ -1167,6 +1168,32 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(0xE3A00000)                                         # mov   r0, #0
     emit(base.enc_b(cur(), 0x018B8F74, cond=0xE))            # b     0x018B8F74
     patches.append((XH1_EXIF_WB_DEFAULT_VA, 0xEA00001E, t_exif_wb, "StageB EXIF 0x1002 WA(1)/AA(2)"))
+
+    # Both priority modes intentionally retain native AUTO MODE=0. The native
+    # menu getter otherwise reverses that shared MODE to the first AUTO row.
+    # Restore only their UI identity in ordinary P/S/A/M; forced AUTO scenes,
+    # movie item 0x205 and the existing context 0x2c branch stay native.
+    t_wb_ui = cur()
+    emit(0xE3500F81)                                         # cmp r0, #0x204 (displaced)
+    emit(base.enc_b(cur(), XH1_WB_UI_HOOK_VA + 4, cond=0x1)) # bne native, with cmp flags intact
+    emit(base.enc_movw(3, 0x0BA8))
+    emit(base.enc_movt(3, 0x0130))
+    emit(enc_ldrb_uimm(1, 3, 0))                            # current photo context
+    emit(base.enc_sub_imm8(1, 1, 0x21))
+    emit(base.enc_cmp_imm8(1, 3))
+    emit(base.enc_b(cur(), 0x01736454, cond=0x8))            # outside P/S/A/M
+    emit(enc_ldrb_uimm(1, 3, 0x56))                         # native WB MODE
+    emit(base.enc_cmp_imm8(1, 0))
+    emit(base.enc_b(cur(), 0x01736454, cond=0x1))            # manual/native WB
+    emit(base.enc_movw(3, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(3, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
+    emit(enc_ldrb_uimm(1, 3, WB_MAIN_OFF))
+    emit(base.enc_sub_imm8(2, 1, WB_WA_UI_ID))
+    emit(base.enc_cmp_imm8(2, 1))
+    emit(base.enc_b(cur(), 0x01736454, cond=0x8))            # other saved values
+    emit(0xE1A00001)                                         # mov r0, r1; BKUP=UI 12/13
+    emit(base.enc_b(cur(), 0x01736488))                      # native result store and epilogue
+    patches.append((XH1_WB_UI_HOOK_VA, 0xE3500F81, t_wb_ui, "StageB P/S/A/M WB menu identity"))
 
     return struct.pack(f"<{len(insns)}I", *insns), patches
 
@@ -1848,7 +1875,7 @@ def patch_ffboot_ultimate(
         for pva, exp_old, tgt_va, desc in stage_a_patches:
             base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
 
-    # 阶段 B 的 AWB 和 EXIF 钩子。
+    # 阶段 B 的 AWB、EXIF 和拍照菜单身份钩子。
     stub_stage_b_va = seg1_head_cursor
     stub_stage_b, stage_b_patches = build_stage_b_awb_stubs(stub_stage_b_va, data_stage_b_params_va)
     alloc_seg1_head(stub_stage_b, "STAGE_B_AWB_STUBS")

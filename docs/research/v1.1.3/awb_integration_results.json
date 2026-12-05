@@ -1,6 +1,6 @@
 {
   "image": "ffboot.bin",
-  "sha256": "bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6",
+  "sha256": "0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584",
   "defect_reproduced": true,
   "effect_fixed": false,
   "hardware_verified": false,

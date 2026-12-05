@@ -1,7 +1,7 @@
 {
   "firmware": "ffboot.bin",
   "size": 51232768,
-  "sha256": "bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6",
+  "sha256": "0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584",
   "scope": "Released ARM instructions in Unicorn with synthetic RAM. Original AWB estimator and memset mocked. Direct wrapper calls bypass real menu and upstream ISP scheduling; not hardware or full firmware execution.",
   "ui_to_capture_integration_verified": false,
   "params_at_0x01baa930": [

@@ -5,7 +5,7 @@
 发布镜像 `ffboot.bin` 为 51,232,768 字节，SHA-256：
 
 ```text
-bd6efa5f154470bed991d624e803c3f347e0b125eae0cb618571801cc247adc6
+0fe72c56d9ea8408ac8fe6d16a29ea395668a81eb697d551c96c8c3ec726a584
 ```
 
 原版输入 SHA-256 为 `fb00fe1ad3b76ed228fe949d2cf4479a9b6307ca7cbfd8829c6179cb28f063c0`。本版沿用胶片矩阵、曲线及 AA 参数，新增 C1–C7 默认配方和运行路径修复。[构建方法](../../../BUILD.md) · [发布说明](../../releases/v1.1.3.md)
@@ -63,7 +63,7 @@ v1.1.2 在 seg0 的公共读取入口 `0x00C06810` 放置无条件分支，目�
 
 ## AA 氛围优先白平衡
 
-用户后续反馈 WA、AA 在真机都未生效。本次查出菜单微调节点错误并修正，另复现原厂缓存增益后处理绕过旧增益钩子的路径。**本版尚未修复两模式的成像问题。** 直接 wrapper 调用绕过真实菜单和部分上游 ISP 调度，不能否定用户反馈。
+用户明确补充：刚给的修复测试包中，WA/AA 选中后退出白平衡菜单立即显示 AUTO。本次查出并修正微调节点错误及普通 P/S/A/M 的显示身份丢失；另复现原厂缓存增益后处理绕过旧增益钩子的路径，**成像覆盖仍有未修复缺口**。用户的菜单反馈不能直接解释为像素增益没有变化，直接 wrapper 检查也不能替代真机效果验收。
 
 ### 菜单与设置提交
 
@@ -76,6 +76,18 @@ v1.1.2 在 seg0 的公共读取入口 `0x00C06810` 放置无条件分支，目�
 执行原厂 child 读取 `0x0157BD48/0x0157BE54`，修复前六个 WA/AA 节点失败，修复后全部通过；基础检查也改为从原版 AUTO 行推导预期，避免测试重复错误常量。真正设置提交 `0x0172C4DC` 执行至 `0x0172E454`，经过原厂转换、MODE 更新、public setter 和 journal 读写，三模式的 MAIN 与模拟 journal 分别保留 BKUP 0/12/13，MODE 均为 0；在这一提交段没有折回 AUTO。
 
 测试在显示/ISP 通知前停止，未覆盖全部按键、微调退出、半按或实际闪存。Q 的原节点没有该错误，菜单修复也不能单独解释所有成像无效。[菜单回归](../../../scripts/verify_wb_menu.py) · [菜单结果](wb_menu_results.json)
+
+### 退出菜单显示 AUTO：MODE 逆向转换丢失身份
+
+原来的提交回归只运行到持久化完成，遗漏了紧接着的菜单刷新。原厂 `0x01734E7C` 的 WB 分支 `0x0173644C..0x017364F8` 在普通拍照状态读取 `PHOTO_CONTEXT+0x56` 的 MODE，再反查 UI。AUTO、WA、AA 都有 MODE=0，反查优先得到第一项 AUTO；MAIN 和模拟 journal 中的 12/13 仍保留，不能称为已经证明设置被清零。
+
+P/S/A/M 四种上下文 `0x21..0x24`、WA/AA 共八例在旧镜像均刷新成 UI 0。原生 Fn 菜单 actor `0x0157FA30 → 0x01580174 → 0x0173A758 → 0x01734E7C` 会据此把当前行更新到 AUTO；这一步未发生新的 WB setter 或保存值改写。
+
+本版在 `0x0173644C` 接入 76 字节桩，仅当 `item=0x204`、上下文为 `0x21..0x24`、原厂 MODE=0 且 MAIN 保存值为 12/13 时，返回对应 UI 并回到原厂结果保存/退出段 `0x01736488`。它不改 MODE 或存储值。`item=0x205`、强制 AUTO 场景 `0x1D/0x1F/0x20`、手动 WB 和既有 `0x2C` 特殊分支仍走原路径；不能把全局 MODE 逆向转换改成“0 总是 WA/AA”。
+
+修复前八例失败、修复后通过；P/S/A/M × 全部 14 个 WB 选项的 56 例真实 Fn 菜单 actor 检查中，WA/AA 保持行 1/2，原厂选项保持对应行，刷新不改写 WB 保存字节。[身份回归](../../../scripts/verify_wb_identity.py) · [56 例结果](wb_identity_results.json)
+
+另有 37 例检查覆盖普通菜单显示、特殊上下文/手动 MODE/视频项隔离，以及两模式各七个 C 槽的原厂保存、载回与 `0x00C3F97C` 模型重建。旧版 C 槽保存字节本身保留 12/13，但模型重建后显示为 AUTO；修复后显示恢复 12/13，全局 MODE 逆向转换仍返回原厂 AUTO。[保存与模型回归](../../../scripts/verify_wb_persistence.py) · [结果](wb_persistence_results.json)。机身实际退出显示仍需按原复现操作复测，不能把函数或 actor 边界测试写成完整按键到拍摄验收。
 
 ### 缓存增益旁路与未修复范围
 
@@ -103,6 +115,8 @@ v1.1.2 在 seg0 的公共读取入口 `0x00C06810` 放置无条件分支，目�
 python -m pip install unicorn
 python scripts/verify_awb_pipeline.py sd_build/ffboot.bin --output awb_results.json
 python scripts/verify_wb_menu.py sd_build/ffboot.bin --output wb_menu_results.json
+python scripts/verify_wb_identity.py sd_build/ffboot.bin --output wb_identity_results.json
+python scripts/verify_wb_persistence.py sd_build/ffboot.bin --output wb_persistence_results.json
 python scripts/verify_awb_integration.py sd_build/ffboot.bin --output awb_integration_results.json
 ```
 
