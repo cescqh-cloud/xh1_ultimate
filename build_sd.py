@@ -19,8 +19,11 @@ def main() -> None:
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
-                        help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即 Q 菜单同步启用 0.5 档）")
+                        help="（默认已启用）仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档")
+    parser.add_argument("--experimental-q-tone", action="store_true",
+                        help="实验开关：同步在 Q 菜单启用 0.5 档（注意：当前在真机上会导致开机黑屏，仅用于研究排查）")
     args = parser.parse_args()
+    tone_main_menu_only = not args.experimental_q_tone
 
     stock_boot = args.stock_sd.resolve() / "ffboot.bin"
     stock_sys = args.stock_sd.resolve() / "ffsys.bin"
@@ -46,7 +49,7 @@ def main() -> None:
             staging / "ffboot.bin",
             config_override=root / "xh1_ultimate_22_experimental.json",
             standby_seconds=30,
-            tone_main_menu_only=args.tone_main_menu_only,
+            tone_main_menu_only=tone_main_menu_only,
             experimental_top_lcd_film=args.experimental_top_lcd_film,
             distinct_effect_help=args.distinct_effect_help,
         )
@@ -57,7 +60,7 @@ def main() -> None:
             encoding="ascii",
         )
         staging.rename(output)
-    tone_scope = "主菜单半档" if args.tone_main_menu_only else "全菜单（含 Q 菜单）0.5 档"
+    tone_scope = "主菜单半档" if tone_main_menu_only else "全菜单（含 Q 菜单）0.5 档"
     print(f"22 款胶片、{tone_scope}及 30 秒熄屏待机已构建到 {output}")
     if args.experimental_top_lcd_film:
         print("肩屏胶片标识实验包：离线构建，真机待测。")
