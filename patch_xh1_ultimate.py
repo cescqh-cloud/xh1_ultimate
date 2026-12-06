@@ -135,13 +135,14 @@ HL_Q_NODE_VA = 0x00F468A8
 SH_Q_NODE_VA = 0x00F534C8
 
 # 6 个新增半档：(val_id, insert_after_id, label, dev_para_signed, exif_val)
+# 严禁使用 7(MAX) / 8(IGNORE_SET) / 9(BACKUP_GET) / 10(PREV_GET)，避免触发 0x00B58354/0x00B58394 AUTOSET 断言死机
 HALF_STEP_SPECS = [
-    (9,  0, "+3.5",  35, -56),
-    (10, 1, "+2.5",  25, -40),
-    (11, 2, "+1.5",  15, -24),
-    (12, 3, "+0.5",   5,  -8),
-    (13, 4, "-0.5",  -5,   8),
-    (14, 5, "-1.5", -15,  24),
+    (11, 0, "+3.5",  35, -56),
+    (12, 1, "+2.5",  25, -40),
+    (13, 2, "+1.5",  15, -24),
+    (14, 3, "+0.5",   5,  -8),
+    (15, 4, "-0.5",  -5,   8),
+    (16, 5, "-1.5", -15,  24),
 ]
 
 # seg1 阶段 A 5 处精确挂钩点
@@ -841,17 +842,17 @@ def build_stage_a_half_step_stubs(start_va: int) -> tuple[bytes, list[tuple[int,
 
     # 1. STUB_TONE_CURVE_HALF_STEP (挂接 0x01751164):
     #    原型: void load_22pt_tone_curve(r0=mode, r1=tone_idx, r2=submode, r3=out_22_u16)
-    #    若 r1 in 9..14: lo=r1-9 (0..5), hi=lo+1 (1..6), 分别调原厂加载器两次，逐点 (a + b + 1) >> 1！
+    #    若 r1 in 11..16: lo=r1-11 (0..5), hi=lo+1 (1..6), 分别调原厂加载器两次，逐点 (a + b + 1) >> 1！
     t_tone = cur()
-    emit(base.enc_sub_imm8(12, 1, 9))                        # sub   ip, r1, #9
-    emit(base.enc_cmp_imm8(12, 5))                           # cmp   ip, #5 (unsigned <= 5 => 9..14)
+    emit(base.enc_sub_imm8(12, 1, 11))                       # sub   ip, r1, #11
+    emit(base.enc_cmp_imm8(12, 5))                           # cmp   ip, #5 (unsigned <= 5 => 11..16)
     idx_pass = len(insns); emit(0)                           # bhi   lbl_orig
 
     # 半档插值路径
     emit(0xE92D41F0)                                         # push  {r4, r5, r6, r7, r8, lr}
     emit(0xE24DD030)                                         # sub   sp, sp, #48 (22*2=44B + 4B对齐)
     emit(0xE1A04000)                                         # mov   r4, r0      ; mode
-    emit(0xE1A0500C)                                         # mov   r5, ip      ; lo = r1 - 9 (0..5)
+    emit(0xE1A0500C)                                         # mov   r5, ip      ; lo = r1 - 11 (0..5)
     emit(0xE1A06002)                                         # mov   r6, r2      ; submode
     emit(0xE1A07003)                                         # mov   r7, r3      ; out_22_u16
 
@@ -893,27 +894,27 @@ def build_stage_a_half_step_stubs(start_va: int) -> tuple[bytes, list[tuple[int,
     insns[idx_bl2]  = base.enc_b(start_va + idx_bl2 * 4,  lbl_orig, link=True)
     patches.append((XH1_TONE_CURVE_LOAD_VA, 0xE92D4878, t_tone, "StageA tone_curve 0.5-step 50/50 blend"))
 
-    # 2. Highlight setter 放行 9..14 (0x01760FC4: 原 b 0x01761004)
+    # 2. Highlight setter 放行 11..16 (0x01760FC4: 原 b 0x01761004)
     t_hl_set = cur()
-    emit(base.enc_sub_imm8(3, 4, 9))                         # sub   r3, r4, #9
+    emit(base.enc_sub_imm8(3, 4, 11))                        # sub   r3, r4, #11
     emit(base.enc_cmp_imm8(3, 5))                            # cmp   r3, #5
     emit(base.enc_b(cur(), 0x01761004, cond=0x8))            # bhi   0x01761004 (原 default=4)
     emit(0xE1A03004)                                         # mov   r3, r4
     emit(base.enc_b(cur(), 0x01761030, cond=0xE))            # b     0x01761030 (strb r3, [r5]; pop)
-    patches.append((XH1_HL_SET_DEFAULT_VA, 0xEA00000E, t_hl_set, "StageA HL setter allow 9..14"))
+    patches.append((XH1_HL_SET_DEFAULT_VA, 0xEA00000E, t_hl_set, "StageA HL setter allow 11..16"))
 
-    # 3. Shadow setter 放行 9..14 (0x01761220: 原 b 0x01761260)
+    # 3. Shadow setter 放行 11..16 (0x01761220: 原 b 0x01761260)
     t_sh_set = cur()
-    emit(base.enc_sub_imm8(3, 4, 9))
+    emit(base.enc_sub_imm8(3, 4, 11))
     emit(base.enc_cmp_imm8(3, 5))
     emit(base.enc_b(cur(), 0x01761260, cond=0x8))
     emit(0xE1A03004)
     emit(base.enc_b(cur(), 0x0176128C, cond=0xE))
-    patches.append((XH1_SH_SET_DEFAULT_VA, 0xEA00000E, t_sh_set, "StageA SH setter allow 9..14"))
+    patches.append((XH1_SH_SET_DEFAULT_VA, 0xEA00000E, t_sh_set, "StageA SH setter allow 11..16"))
 
-    # 4. Highlight EXIF 0x1041 (0x018B7D90: 原 b 0x018B7DE8): r3 in 9..14 -> ((r3-9)<<4) - 56 -> [r1, #0xd8]
+    # 4. Highlight EXIF 0x1041 (0x018B7D90: 原 b 0x018B7DE8): r3 in 11..16 -> ((r3-11)<<4) - 56 -> [r1, #0xd8]
     t_hl_exif = cur()
-    emit(base.enc_sub_imm8(2, 3, 9))                         # sub   r2, r3, #9 (0..5)
+    emit(base.enc_sub_imm8(2, 3, 11))                        # sub   r2, r3, #11 (0..5)
     emit(base.enc_cmp_imm8(2, 5))                            # cmp   r2, #5
     emit(base.enc_b(cur(), 0x018B7DE8, cond=0x8))            # bhi   0x018b7de8 (原 default=0)
     emit(0xE1A02202)                                         # mov   r2, r2, lsl #4 (0,16,32,48,64,80)
@@ -922,9 +923,9 @@ def build_stage_a_half_step_stubs(start_va: int) -> tuple[bytes, list[tuple[int,
     emit(base.enc_b(cur(), 0x018B7E24, cond=0xE))            # b     0x018b7e24 (ret)
     patches.append((XH1_HL_EXIF_DEFAULT_VA, 0xEA000014, t_hl_exif, "StageA HL EXIF 0x1041 half-step +-8"))
 
-    # 5. Shadow EXIF 0x1040 (0x018B7E58: 原 b 0x018B7EB0): r3 in 9..14 -> ((r3-9)<<4) - 56 -> [r1, #0xdc]
+    # 5. Shadow EXIF 0x1040 (0x018B7E58: 原 b 0x018B7EB0): r3 in 11..16 -> ((r3-11)<<4) - 56 -> [r1, #0xdc]
     t_sh_exif = cur()
-    emit(base.enc_sub_imm8(2, 3, 9))
+    emit(base.enc_sub_imm8(2, 3, 11))
     emit(base.enc_cmp_imm8(2, 5))
     emit(base.enc_b(cur(), 0x018B7EB0, cond=0x8))
     emit(0xE1A02202)
@@ -937,16 +938,16 @@ def build_stage_a_half_step_stubs(start_va: int) -> tuple[bytes, list[tuple[int,
 
 
 def tone_integer_rounder() -> list[int]:
-    """将 r0 中的半档编号映射为靠近零的整数档。"""
+    """将 r0 中的半档编号 (11..16) 映射为靠近零的整数档。"""
     return [
         0xE3500006,  # cmp   r0, #6
         0x912FFF1E,  # bxls  lr
-        0xE2400009,  # sub   r0, r0, #9
+        0xE240000B,  # sub   r0, r0, #11
         0xE3500004,  # cmp   r0, #4
-        0x32800001,  # addlo r0, r0, #1   (9..12 -> 1..4)
+        0x32800001,  # addlo r0, r0, #1   (11..14 -> 1..4)
         0x312FFF1E,  # bxlo  lr
-        0xE3500005,  # cmp   r0, #5       (13, 14 -> 4, 5)
-        0x83A00004,  # movhi r0, #4       (其它异常值 -> 0 档)
+        0xE3500005,  # cmp   r0, #5       (15, 16 -> 4, 5)
+        0x83A00004,  # movhi r0, #4       (其它异常值含旧 9/10 -> 0 档)
         0xE12FFF1E,  # bx    lr
     ]
 
@@ -1559,12 +1560,10 @@ def patch_ffboot_ultimate(
     for va in CAP_INDEX_MOVW_REFS:
         base.patch_movw_movt_addr(buf, va, CAP_INDEX_OLD_VA, new_cap_index_va, "CapTableIndex base")
 
-    # 扩充 10 组胶片菜单（存入 GVFF 尾洞）
+    # 扩充 10 组胶片菜单（存入 GVFF 尾洞，视频菜单一并开放全部新增胶片含 FC/P4）
     def make_film_insertions(kind: str):
         ins = []
         for f in films:
-            if f["key"] in EXPERIMENTAL_FILM_KEYS and kind.startswith("movie_"):
-                continue
             ico, msg = f["ico_ids"], f["msg_ids"]
             if kind == "still_main":
                 w = (0x047D, ico["VALS"], msg["VALM"], msg["COMMENT"], ico["MAIN"], 0, 0, 0, 0, 0, 0, 0)
@@ -1719,8 +1718,8 @@ def patch_ffboot_ultimate(
     else:
         def build_hs_conv_15rows(old_conv_va: int) -> bytes:
             rows = bytearray(buf[old_conv_va : old_conv_va + 7 * 16])
-            # 保留行号与 UI 值相同，7、8 是占位，9..14 是半档。
-            rows.extend(struct.pack("<8I", *([0x7FFFFFFE] * 8)))
+            # 保留行号与 UI 值相同：7(MAX)、8(IGNORE_SET)、9(BACKUP_GET)、10(PREV_GET) 均为占位，11..16 是半档。
+            rows.extend(struct.pack("<16I", *([0x7FFFFFFE] * 16)))
             for val_id, _after, _lbl, dev_s, _exif in HALF_STEP_SPECS:
                 rows.extend(struct.pack("<4I", val_id, 0x7FFFFFFE, val_id, dev_s & 0xFFFFFFFF))
             rows.extend(struct.pack("<4I", 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF))
@@ -1735,10 +1734,10 @@ def patch_ffboot_ultimate(
             ins = []
             for val_id, after_id, _lbl, _dev, _exif in HALF_STEP_SPECS:
                 mid = half_step_msg_ids[val_id]
-                if kind == "hl_list":
-                    w = (0, mid, 0x0611, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-                elif kind == "sh_list":
-                    w = (0, mid, 0x061F, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                if kind in ("hl_list", "sh_list"):
+                    # 原厂高光 (w1=0x0618..0x061E, w2=0x0611..0x0617) 与阴影 (w1=0x0626..0x062C, w2=0x061F..0x0625)
+                    # 的 w1/w2 均为对应档位数值本身；此前硬编码 0x0611/0x061F 会导致全部 6 个半档在 w2 显示为 "+4"。
+                    w = (0, mid, mid, 0, 0, 0, 0, 0, 0, 0, 0, 0)
                 elif kind == "hl_q":
                     w = (0x0BDB, 0, 0, 0xFF0006FB, half_step_ico_ids[val_id], 0, 0, 0, 0, 0, 0, 0)
                 elif kind == "sh_q":

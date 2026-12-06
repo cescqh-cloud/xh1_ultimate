@@ -58,7 +58,10 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
         if stock_tone or item in (0x285, 0x287):
             assert out[index:index + 4] == orig[index:index + 4], f"{item:#x} 应使用原厂档位转换表"
         else:
-            devs = [struct.unpack_from("<i", out, cva + (9 + k) * 16 + 12)[0] for k in range(6)]
+            # 7..10 保留为 0x7FFFFFFE 占位（避开 9=BACKUP_GET / 10=PREV_GET 触发 AUTOSET 死机），11..16 为 6 个半档
+            pad_vals = [struct.unpack_from("<I", out, cva + r * 16)[0] for r in range(7, 11)]
+            assert pad_vals == [0x7FFFFFFE] * 4, f"{item:#x} 占位行 7..10 异常: {pad_vals}"
+            devs = [struct.unpack_from("<i", out, cva + (11 + k) * 16 + 12)[0] for k in range(6)]
             assert devs == [35, 25, 15, 5, -5, -15], f"{item:#x} 半档 DevPara 异常: {devs}"
     for va in (
         ult.XH1_TONE_CURVE_LOAD_VA,

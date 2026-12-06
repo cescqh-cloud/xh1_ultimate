@@ -77,7 +77,7 @@ def verify(stock, image):
         cpu.mem_write(ACTIVE_MENU, bytes(64))
         for node in nodes[:-1]:
             assert call(cpu, Q_ROW_COUNT, 0x43, node) == 13
-            assert call(cpu, MENU_ROW_INDEX, 12, node, 0, 1) == 7
+            assert call(cpu, MENU_ROW_INDEX, 14, node, 0, 1) == 7
 
         def curve(value):
             assert write_setting(cpu, item, value, 0, 7) == 1
@@ -94,7 +94,7 @@ def verify(stock, image):
 
         native = [curve(value) for value in range(7)]
         for index in range(6):
-            value = 9 + index
+            value = 11 + index
             got = curve(value)
             assert got == tuple((a + b + 1) // 2 for a, b in zip(native[index], native[index + 1]))
             assert got != native[index] and got != native[index + 1]

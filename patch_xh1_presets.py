@@ -24,8 +24,8 @@ STOCK_FILM_BACKUP = {
     "MONO": 7, "PRO_NEG_STD": 11, "PRO_NEG_HI": 12,
     "CC": 13, "ACROS": 14, "ETERNA": 18,
 }
-TONE_IDS = {4: 0, 3.5: 9, 3: 1, 2.5: 10, 2: 2, 1.5: 11, 1: 3,
-            0.5: 12, 0: 4, -0.5: 13, -1: 5, -1.5: 14, -2: 6}
+TONE_IDS = {4: 0, 3.5: 11, 3: 1, 2.5: 12, 2: 2, 1.5: 13, 1: 3,
+            0.5: 14, 0: 4, -0.5: 15, -1: 5, -1.5: 16, -2: 6}
 
 
 def _number(value: object, levels: Mapping[float, int], field: str) -> int:
@@ -66,7 +66,7 @@ def patch_defaults(
             tone = _number(value, TONE_IDS, key)
             if not half_steps:
                 # Match the existing diagnostic build's truncation to integers.
-                tone = {9: 1, 10: 2, 11: 3, 12: 4, 13: 4, 14: 5}.get(tone, tone)
+                tone = {11: 1, 12: 2, 13: 3, 14: 4, 15: 4, 16: 5}.get(tone, tone)
             tones.append(tone)
         fields = {
             0x0C: {"AUTO": 0, "WA": 12, "AA": 13}[wb],

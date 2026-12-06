@@ -69,11 +69,11 @@ def test_menu_values(image, films, reala_ui):
         assert rows.count((reala_ui, 0)) == 1, f"胶片菜单 {node:#x} 缺少独立的 RA"
         for film in films:
             matches = rows.count((film["ui_id"], 0))
-            assert matches == int(node in STILL_MENU_NODES), (hex(node), film["key"], matches)
-        if node in (0xF87798, 0xF86C00, 0xF2AE80, 0xF67D18):
+            assert matches == 1, (hex(node), film["key"], matches)
+        if node in (0xF87798, 0xF86C00, 0xF2AE80, 0xF67D18, 0xF55AC0):
             assert len(rows) == 22
         elif node in MOVIE_MENU_NODES:
-            assert all(value not in extra_ids for value, _ in rows)
+            assert len(rows) == 16 and extra_ids.issubset({value for value, _ in rows})
 
 
 def test_fx_blue(cpu):
