@@ -130,8 +130,15 @@ def unpack_pure_flash_215(fwup_dat: Path) -> bytes:
     return bytes(pure)
 
 
-def build_boot0_trampoline(stock_boot: bytes) -> bytes:
-    """Boot-0：MPIDR 主核守卫 + 472 B 原版 0x00103000 绿灯/电源保持跳板重定位至 0x00024014。"""
+BOOT_SOURCE_VA = 0x0010ED4  # Boot ROM 写入的启动源标志；Loader 只在 4 处读取它
+
+def build_boot0_trampoline(stock_boot: bytes, force_boot_source: int | None = None) -> bytes:
+    """Boot-0：MPIDR 主核守卫 + 472 B 原版 0x00103000 绿灯/电源保持跳板重定位至 0x00024014。
+
+    force_boot_source 非 None 时，在主核路径上先把 BOOT_SOURCE_VA 归一成该值，
+    再进电源跳板。用于消除"快启把原厂 `cmp #0` 窄化成 `cmp #1`"对手柄启动源的依赖：
+    只要把标志统一成 1，那 3 处比较就恒定命中 Flash 冷启动路径。
+    """
     guard = struct.pack(
         "<5I",
         0xEE100FB0,  # mrc p15, 0, r0, c0, c0, 5  (读取 MPIDR，区分 CPU0 与从核)
@@ -143,7 +150,20 @@ def build_boot0_trampoline(stock_boot: bytes) -> bytes:
     # 逐字节复用已真机实测秒开机的原版跳板（不做任何重定位）
     tramp = stock_boot[0x00103000 : 0x001031D8]
     assert rd32(tramp, 0x50) == 0x00000100, "原版 0x00103000 绿灯跳板校验失败！"
-    return guard + tramp
+
+    if force_boot_source is None:
+        return guard + tramp
+
+    if not 0 <= force_boot_source <= 0xFF:
+        raise ValueError(f"force_boot_source 非法: {force_boot_source}")
+    normalize = struct.pack(
+        "<4I",
+        enc_movw(3, BOOT_SOURCE_VA & 0xFFFF),
+        enc_movt(3, BOOT_SOURCE_VA >> 16),
+        0xE3A02000 | force_boot_source,   # mov r2, #<value>
+        0xE5832000,                       # str r2, [r3]
+    )
+    return guard + normalize + tramp
 
 
 def build_stage_a_stub(va: int) -> bytes:
@@ -340,7 +360,7 @@ def simulate_apply_group(mem: bytearray, mini_img: bytes, tbl_va: int) -> bool:
     return True
 
 
-def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, out_dir: Path, verbose: bool = False) -> dict:
+def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, out_dir: Path, verbose: bool = False, force_boot_source: int | None = None) -> dict:
     stock_boot_path = stock_sd / "ffboot.bin"
     ffsys_path = stock_sd / "ffsys.bin"
     for p in (stock_boot_path, ffsys_path, fwup_dat, target_boot):
@@ -356,7 +376,7 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
         raise ValueError(f"目标镜像长度异常: {len(target)} != {len(pure)}")
 
     # 1. 构建 3 段汇编桩
-    boot0_blob = build_boot0_trampoline(stock_boot)
+    boot0_blob = build_boot0_trampoline(stock_boot, force_boot_source)
     stage_a_blob = build_stage_a_stub(STAGE_A_VA)
     stage_b_blob, b1_va, b2_va, b3_va = build_stage_b_stub(STAGE_B_BASE_VA)
 
@@ -484,9 +504,16 @@ def main() -> None:
     parser.add_argument("--target-boot", type=Path, required=True, help="完整的 51 MB 目标增强版 ffboot.bin")
     parser.add_argument("--out", type=Path, required=True, help="输出快启包目录")
     parser.add_argument("--verbose", action="store_true", help="打印 Boot-0 / Stage-A / Stage-B 反汇编")
+    parser.add_argument(
+        "--force-boot-source", type=lambda s: int(s, 0), default=None, metavar="N",
+        help=("在主核进入电源跳板前，把启动源标志 0x0010ED4 归一成 N。"
+              "用于消除接增能手柄时启动源不是 1、导致 cmp #1 走错分支的问题；"
+              "省略则与上游行为逐字节一致。"),
+    )
     args = parser.parse_args()
 
-    info = build_fastboot_package(args.stock_sd, args.fwup_dat, args.target_boot, args.out, verbose=args.verbose)
+    info = build_fastboot_package(args.stock_sd, args.fwup_dat, args.target_boot, args.out,
+                                  verbose=args.verbose, force_boot_source=args.force_boot_source)
     print(f"X-H1 2.15 Ultimate 快启包构建并 5 段回环验证通过 -> {info['out_dir']}")
     print(f"  ffboot.bin : {info['mini_size']:,} B ({info['mini_size']//1024} KiB, 距 0x40000 富余 {info['headroom_to_kernel']:,} B)")
     print(f"  ffboot SHA : {info['boot_sha256']}")
@@ -495,3 +522,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+Commit message：fix(fastboot): 接增能手柄时无法启动——启动源标志不再要求恰好为 1
