@@ -5,7 +5,9 @@
 > [!IMPORTANT]
 > **本项目为非官方社区项目，仅供学习与技术研究，与富士官方无隶属关系，也未获其认可。** 使用前请阅读[免责声明](#免责声明)。
 
-[下载 v1.1.5 快启版（推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+[下载 v1.1.5 快启版（实验）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+
+> **快启版兼容性说明（实验功能）**：作者及部分用户已实测可正常启动和使用，但也收到部分用户反馈，快启版无法启动，兼容范围仍在确认。如果快启版无法开机，请改用同版本的完整版，功能相同。
 
 快启版只让相机从 SD 卡读取 228 KiB，固件本体从机身内置 Flash 只读加载，再用内存热补丁写入增强功能，不写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
 
