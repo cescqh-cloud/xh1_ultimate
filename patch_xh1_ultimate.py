@@ -803,6 +803,157 @@ def _glyph_polys(ch: str) -> list[list[tuple[float, float]]]:
     raise ValueError(f"不支持的 Q 菜单矢量字符: {ch!r}")
 
 
+def _parse_gvff_at(buf: bytes | bytearray, ptr: int) -> dict:
+    """从固件缓冲区指定偏移解析完整 GVFF 矢量对象。"""
+    hdr_size, n_paths, n_paints = struct.unpack_from("<3I", buf, ptr + 0x10)
+    pos = ptr + hdr_size + n_paints * 36
+    for _ in range(n_paths):
+        n_cmds, coord_bytes = struct.unpack_from("<2I", buf, pos + 44)
+        pos += 52 + ((n_cmds + 4) & ~3) + coord_bytes
+    return base.parse_gvff(bytes(buf[ptr:pos]))
+
+
+def _extract_stock_tone_glyphs(buf: bytearray, gfx_dat: Path) -> tuple[dict, dict[str, tuple[list[int], list[float], float, float, float, float]]]:
+    """从 X-H1 2.15 原厂图标与 GFX 50S 4.52 提取原生富士矢量字形 (+, -, 0, 1, 2, 3, 5, .)。"""
+    MAIN_ICO_TBL = 0x00369688
+    ARG_CNT = {0: 0, 2: 2, 4: 2, 6: 1, 8: 1, 10: 4, 12: 6}
+
+    def get_xh1_gvff(idx: int) -> dict:
+        w, h, _fl, ptr = struct.unpack_from("<HHII", buf, MAIN_ICO_TBL + idx * 12)
+        if (w, h) != (80, 48) or buf[ptr : ptr + 4] != b"GVFF":
+            raise ValueError(f"原厂 Q 菜单色调图标 0x{idx:x} 校验失败")
+        return _parse_gvff_at(buf, ptr)
+
+    def split_subpaths(cmds: list[int], coords: list[float]) -> list[tuple[list[int], list[float]]]:
+        subs, cur_c, cur_xy, ci = [], [], [], 0
+        for cmd in cmds:
+            n = ARG_CNT[cmd]
+            args = coords[ci : ci + n]
+            ci += n
+            if cmd == 2 and cur_c:
+                subs.append((cur_c, cur_xy))
+                cur_c, cur_xy = [], []
+            cur_c.append(cmd)
+            cur_xy.extend(args)
+        if cur_c:
+            subs.append((cur_c, cur_xy))
+        if ci != len(coords):
+            raise ValueError("GVFF 子路径解析坐标长度异常")
+        return subs
+
+    def make_glyph(cmds: list[int], coords: list[float]) -> tuple[list[int], list[float], float, float, float, float]:
+        xs, ys = coords[0::2], coords[1::2]
+        return (list(cmds), list(coords), min(xs), max(xs), min(ys), max(ys))
+
+    g_p4 = get_xh1_gvff(0x6D2)
+    g_p3 = get_xh1_gvff(0x6D3)
+    g_p2 = get_xh1_gvff(0x6D4)
+    g_p1 = get_xh1_gvff(0x6D5)
+    g_0  = get_xh1_gvff(0x6D6)
+    g_m1 = get_xh1_gvff(0x6D7)
+
+    # 从 GFX 50S 4.52 提取同坐标系 (-40, -12, 40, -60) 原生矢量数字 '5'
+    gfx_inv = gfx_dat.read_bytes().translate(bytes(range(255, -1, -1)))
+    pat = struct.pack("<4f", -40.0, -12.0, 40.0, -60.0)
+    pos, digit_hits = 0, []
+    while True:
+        i = gfx_inv.find(pat, pos)
+        if i < 0:
+            break
+        if i >= 0x28 and gfx_inv[i - 0x28 : i - 0x24] == b"GVFF":
+            g_cand = _parse_gvff_at(gfx_inv, i - 0x28)
+            if len(g_cand["paths"]) == 2:
+                xs = g_cand["paths"][1]["coords"][0::2]
+                if xs and min(xs) >= 21.0 and max(xs) <= 39.0:
+                    digit_hits.append(g_cand)
+                    if len(digit_hits) == 6:
+                        break
+        pos = i + 4
+    if len(digit_hits) < 6 or len(digit_hits[5]["paths"][1]["cmds"]) != 15:
+        raise ValueError("未在 GXUP0001.DAT 中找到原生富士数字 '5' GVFF 图标")
+    g_5 = digit_hits[5]
+
+    minus_sub = split_subpaths(g_m1["paths"][1]["cmds"], g_m1["paths"][1]["coords"])[0]
+    minus_cmds = list(minus_sub[0]) + ([0] if minus_sub[0][-1] != 0 else [])
+    # 小数点方块与原厂 +/- 保持相同负绕向，兼容 VG_NON_ZERO (0x1901)
+    dot_cmds = [2, 4, 4, 4, 0]
+    dot_xy = [0.0, 0.0, 0.0, 4.0, 4.0, 4.0, 4.0, 0.0]
+
+    glyphs = {
+        "+": make_glyph(g_p4["paths"][1]["cmds"], g_p4["paths"][1]["coords"]),
+        "-": make_glyph(minus_cmds, minus_sub[1]),
+        "0": make_glyph(g_0["paths"][1]["cmds"], g_0["paths"][1]["coords"]),
+        "1": make_glyph(g_p1["paths"][2]["cmds"], g_p1["paths"][2]["coords"]),
+        "2": make_glyph(g_p2["paths"][2]["cmds"], g_p2["paths"][2]["coords"]),
+        "3": make_glyph(g_p3["paths"][2]["cmds"], g_p3["paths"][2]["coords"]),
+        "5": make_glyph(g_5["paths"][1]["cmds"], g_5["paths"][1]["coords"]),
+        ".": make_glyph(dot_cmds, dot_xy),
+    }
+    return g_p4, glyphs
+
+
+def build_qmenu_half_tone_gvff(
+    g_tmpl: dict,
+    glyphs: dict[str, tuple[list[int], list[float], float, float, float, float]],
+    text: str,
+) -> dict:
+    """以原厂 0x6D2 (+4) 80x48 GVFF 为容器，复用原生富士矢量字形合成右半栏零重叠半档图标。"""
+    g = {
+        "hdr": bytearray(g_tmpl["hdr"]),
+        "paints": [{"raw": bytes(p["raw"])} for p in g_tmpl["paints"]],
+        "paths": [dict(g_tmpl["paths"][0])],  # 保留原厂透明锚框 [-40..40, -60..-12]
+    }
+    sy = 0.78
+    y_bot = -36.0 - 16.0 * sy
+    sx_digit = 0.62
+    widths: dict[str, float] = {}
+    for ch in text:
+        _, _, x0, x1, _y0, _y1 = glyphs[ch]
+        if ch in "+-":
+            widths[ch] = 8.2
+        elif ch == ".":
+            widths[ch] = 2.8
+        elif ch == "1":
+            widths[ch] = 6.2
+        else:
+            widths[ch] = (x1 - x0) * sx_digit
+    gap = 1.2
+    total_w = sum(widths[c] for c in text) + gap * (len(text) - 1)
+    # 右对齐到 x=38.8，严格避开左半栏 H/S 徽标 [-39..-1] 并留出清晰呼吸间距
+    x_cur = 38.8 - total_w
+    all_cmds: list[int] = []
+    all_xy: list[float] = []
+    for ch in text:
+        cmds, coords, x0, x1, y0, y1 = glyphs[ch]
+        w = widths[ch]
+        sx = w / (x1 - x0)
+        if ch in "+-":
+            h_new = (y1 - y0) * (0.62 if ch == "+" else 0.78)
+            sy_c = h_new / (y1 - y0)
+            yb = -36.0 - h_new * 0.5
+        elif ch == ".":
+            h_new = 3.6
+            sy_c = h_new / (y1 - y0)
+            yb = y_bot
+        else:
+            sy_c = sy
+            yb = y_bot
+        all_cmds.extend(cmds)
+        for i in range(0, len(coords), 2):
+            all_xy.append(x_cur + (coords[i] - x0) * sx)
+            all_xy.append(yb + (coords[i + 1] - y0) * sy_c)
+        x_cur += w + gap
+
+    fg = dict(g_tmpl["paths"][2])
+    fg["hdr"] = bytearray(fg["hdr"])
+    fg["cmds"] = all_cmds
+    fg["coords"] = all_xy
+    g["paths"].append(fg)
+    payload = base.encode_gvff(g)
+    assert base.encode_gvff(base.parse_gvff(payload)) == payload
+    return {"kind": f"Q_{text}", "w": 80, "h": 48, "flags": 1, "payload": payload}
+
+
 def build_qmenu_text_gvff(qmenu_template_ic: dict, text: str) -> dict:
     """以官方 80x48 QMENU GVFF 为安全容器，合成纯白前景粗体矢量数字/标签图标（双绕向合规）。"""
     g = base.parse_gvff(qmenu_template_ic["payload"])
@@ -1391,13 +1542,15 @@ def patch_ffboot_ultimate(
             next_ico_id += 1
             total_icons += 1
 
-    # 阶段 A: 6 个官方风 80x48 Q 菜单半档矢量数字图标 (+3.5, +2.5, +1.5, +0.5, -0.5, -1.5)
+    # 阶段 A: 6 个原生富士字体 80x48 Q 菜单半档矢量数字图标 (+3.5, +2.5, +1.5, +0.5, -0.5, -1.5)
+    # 存入 GVFF 尾洞剩余空闲区 (0x0061E860..0x0061FFC0)，避免推高 Entry2 尾址！
     qmenu_tmpl = nc_template_icons[3]  # QMENU 80x48
     half_step_ico_ids: dict[int, int] = {}
     if not tone_main_menu_only:
+        stock_tone_tmpl, stock_tone_glyphs = _extract_stock_tone_glyphs(buf, gfx_dat)
         for val_id, _after, label, _dev, _exif in half_step_specs:
-            ic = build_qmenu_text_gvff(qmenu_tmpl, label)
-            va = alloc_entry2(ic["payload"], f"Q_HALF_{label}")
+            ic = build_qmenu_half_tone_gvff(stock_tone_tmpl, stock_tone_glyphs, label)
+            va = alloc_gvff(ic["payload"], f"Q_HALF_{label}")
             wh = (ic["h"] << 16) | ic["w"]
             ico_ext_blob.extend(struct.pack("<III", wh, ic["flags"], va))
             half_step_ico_ids[val_id] = next_ico_id
@@ -1761,10 +1914,24 @@ def patch_ffboot_ultimate(
         else:
             hs_menu_groups.insert(2, ("HL Q-Menu", [HL_Q_NODE_VA], 0x00F53448, 0x00F8D3D8, "hl_q"))
             hs_menu_groups.append(("SH Q-Menu", [SH_Q_NODE_VA], 0x00F2D1D8, 0x00F86C20, "sh_q"))
+        # 将 Q 菜单两张 13 档表存入 NEW_MSG_EXT 之后的 Entry2 前置空闲区 (0x00782100..0x00782800)，
+        # 严格保持 ENTRY2_DYN_START (0x00782800..0x0078A3E7) 全部地址与尾址与 220 KiB 稳定基线零偏移！
+        q_table_cursor = (NEW_MSG_EXT_VA + len(msg_ext_blob) + 15) & ~15
+
+        def alloc_q_table(blob: bytes, desc: str) -> int:
+            nonlocal q_table_cursor
+            if q_table_cursor + len(blob) > ENTRY2_DYN_START:
+                return alloc_entry2(blob, desc)
+            va = q_table_cursor
+            base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_DYN_START, va, blob, desc)
+            q_table_cursor = (q_table_cursor + len(blob) + 3) & ~3
+            return va
+
         for gname, desc_vas, old_val, old_disp, kind in hs_menu_groups:
             vblob, dblob = base.expand_menu_tables(buf, old_val, old_disp, make_hs_insertions(kind))
-            n_vva = alloc_entry2(vblob, f"{gname} val")
-            n_dva = alloc_entry2(dblob, f"{gname} disp")
+            alloc_fn = alloc_q_table if kind in ("hl_q", "sh_q") else alloc_entry2
+            n_vva = alloc_fn(vblob, f"{gname} val")
+            n_dva = alloc_fn(dblob, f"{gname} disp")
             for dva in desc_vas:
                 base.wr_u32(buf, dva + 0x14, n_vva, expected=old_val,  desc=f"{gname} val_ptr")
                 base.wr_u32(buf, dva + 0x18, n_dva, expected=old_disp, desc=f"{gname} disp_ptr")

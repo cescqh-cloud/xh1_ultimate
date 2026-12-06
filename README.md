@@ -1,15 +1,15 @@
 # Fujifilm X-H1 (Ver. 2.15) Ultimate 增强固件
 
-适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.5 修复了高光/阴影卡死和档位显示，视频菜单放开全部 6 款新增胶片，并新增经真机实测通过的 **220 KiB 秒开机快启包**。
+适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.5 修复了高光/阴影卡死和档位显示，Q 菜单恢复富士原厂字体零重叠 0.5 档，视频菜单放开全部 6 款新增胶片，并新增经真机实测通过的 **184 KiB 秒开机快启包**。
 
 > [!IMPORTANT]
 > **本项目为非官方社区项目，仅供学习与技术研究，与富士官方无隶属关系，也未获其认可。** 使用前请阅读[免责声明](#免责声明)。
 
-[下载 v1.1.5 快启版（实验）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+[下载 v1.1.5 快启版（推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
 
-> **快启版兼容性说明（实验功能）**：早期 228 KiB 包因开启 Q 菜单 0.5 档导致真机黑屏不开机，现已替换为作者真机实测秒开机稳定的 **220 KiB 主菜单半档基线版**（`SHA-256: ac85e147...`）。如在个别机身/SD 卡上仍无法开机，可改用同版本的 51 MB 完整版，功能完全相同。
+> **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
 
-快启版只让相机从 SD 卡读取 220 KiB，固件本体从机身内置 Flash 只读加载，再用内存热补丁写入增强功能，不写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
+快启版只让相机从 SD 卡读取 184 KiB，固件本体从机身内置 Flash 只读加载，再用四级内存热补丁写入增强功能，0 字节写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
 
 > 以下为 v1.1.4 及更早版本的说明。
 
@@ -38,7 +38,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 | **v1.1.4 肩屏标识** | P/S/A/M 的 NC / EB / NN / RA / FC / P4 固定标识 | 复用 32×26 原图标位；原厂 16 款、录像及未知回退保留；构建开关默认关闭 |
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
 | **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项接入图像质量菜单和 C1–C7；v1.1.4 可启用逐档帮助。预设读写有离线覆盖，当前效果的冷启动恢复仍有独立缺口 |
-| **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | 图像质量主菜单和 C1–C7 使用完整 13 档半档（Q 菜单保留原厂整数档以保证真机稳定开机）。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
+| **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | v1.1.5 起图像质量主菜单、C1–C7 与 Q 菜单均使用完整 13 档半档（Q 菜单采用富士原生矢量字体右对齐零重叠图标）。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
 | **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 修正微调节点与 P/S/A/M 菜单刷新身份，保留原厂 MODE=0。受控暖光计算会改变 R/B、保持 G，日光输入直通；缓存增益路径仍有旁路，成像覆盖未完成 |
 | **全参数 JSON 微调** | 自定义胶片色调、彩色铬蓝力度、WA/AA 暖光拐点与强度暴露在 JSON 配置 | 改完 JSON 后一条命令重编，可调整直出配方 |
 

@@ -2,14 +2,14 @@
 """构建 X-H1 2.15 Ultimate 路线 1 秒开机快启包（内置 Flash 只读冷启动 + 4 级同步内存热补丁）。
 
 原理概述：
-- 仅需将 ~228 KiB 的迷你 `ffboot.bin` 与 2 KiB `ffsys.bin` 放在 SD 卡根目录；
-- 机身 ROM 毫秒级读完 228 KiB 后，Boot-0 复用 FujiMod 绿灯电源保持跳板并交回官方内置 SPI-NOR Flash
+- 仅需将 ~184 KiB 的迷你 `ffboot.bin` 与 2 KiB `ffsys.bin` 放在 SD 卡根目录；
+- 机身 ROM 毫秒级读完 184 KiB 后，Boot-0 复用 FujiMod 绿灯电源保持跳板并交回官方内置 SPI-NOR Flash
   只读冷启动路径（0 字节写入机身 Flash，不刷机、拔卡即回原厂）；
 - 四级同步热补丁执行器在各段加载完成且尚未移交业务前精确写入 5 段内存差分并执行全系统 Cache 同步：
-  - Stage-A  (@ `0x00024200`, 挂 `0x0000069C`) -> `seg0` + Stage-B 执行器 (`0x00E78F28`, 176 B)
-  - Stage-B1 (@ `0x00E78F28`, 挂 `0x00D24C04`) -> `seg1`
-  - Stage-B2 (@ `0x00E78F40`, 挂 `0x00D4018C`) -> `GVFF` + `Entry2`
-  - Stage-B3 (@ `0x00E78F4C`, 挂 `0x00D401CC`) -> `seg2`
+  - Stage-A  (@ `0x00024200`, 挂 `0x0000069C`) -> `seg0` + Stage-B 执行器
+  - Stage-B1 (挂 `0x00D24C04`) -> `seg1`
+  - Stage-B2 (挂 `0x00D4018C`) -> `GVFF` + `Entry2`（默认采用极简 LZ77 压缩流，总镜像 ~184 KiB）
+  - Stage-B3 (挂 `0x00D401CC`) -> `seg2`
 - 每一级均内置双 32-bit 原厂 2.15 锚点守卫：非 2.15 机身自动跳过热补丁并安全回退原厂冷启动。
 
 用法示例：
@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import shutil
 import struct
 import sys
 from pathlib import Path
@@ -30,15 +29,16 @@ sys.path.insert(0, str(ROOT / "tools"))
 from fw_tools import dis  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# 内存布局常量（0x00024000..0x00040000 安全空闲区，距 0x00040000 Kernel 边界严格校验）
+# 内存布局常量（严格避开 0x00011D20..0x00023600 BSS/栈区及 0x00040000 内核入口）
 # ---------------------------------------------------------------------------
 BOOT0_VA          = 0x00024000  # MPIDR 守卫 (20 B) + 472 B 原版 0x00103000 绿灯电源跳板
-STAGE_A_VA        = 0x00024200  # Stage-A (Loader 0x0000069C 钩子)
+STAGE_A_VA        = 0x00024200  # Stage-A (Loader 0x0000069C 钩子, 120 B)
 TBL_PTRS_VA       = 0x000242F0  # [seg1_ptr, gvff_entry2_ptr, seg2_ptr, seg0_ptr]
 PATCH_DATA_START  = 0x00024300  # 打包后的 4 组差分补丁表起始地址
-SAFE_LIMIT_VA     = 0x00040000  # Kernel 起点，绝不可触碰
+SAFE_LIMIT_VA     = 0x00037000  # 保守安全红线（实测 0x00037000 以下稳定秒开机）
 
-STAGE_B_BASE_VA   = 0x00E78F28  # seg0 原生全零尾洞 (0x00E78F28..0x00E78FE0, 184 B)
+STAGE_B_LZ_VA     = 0x00E78EC0  # seg0 尾洞 LZ77 解压版 Stage-B 入口 (272 B)
+STAGE_B_RAW_VA    = 0x00E78F28  # seg0 尾洞纯原样拷贝版 Stage-B 入口 (176 B)
 STAGE_B_LIMIT_VA  = 0x00E78FE0
 
 LOADER_CACHE_FN   = 0x000020A8  # Loader 同步清 D-Cache + 无效化 I-Cache
@@ -47,6 +47,8 @@ LOADER_STAGE_A_AT = 0x0000069C  # 原指令 mov r6, r0 (0xE1A06000)
 SEG0_HOOK_B1_VA   = 0x00D24C04  # seg1 加载收尾，原指令 mov r0, r6 (0xE1A00006)
 SEG0_HOOK_B2_VA   = 0x00D4018C  # GVFF + Entry2 加载收尾，原指令 mov r9, r0 (0xE1A09000)
 SEG0_HOOK_B3_VA   = 0x00D401CC  # seg2 加载收尾，原指令 mov r9, r0 (0xE1A09000)
+
+LZ_FLAG           = 0x80000000  # hunk length 高位标记：采用极简 LZ77 压缩流
 
 # FujiMod 预加载跳过补丁区：纯机身 Flash 冷启动路径不得打入这 3 处
 EXCLUDED_RANGES = (
@@ -77,6 +79,87 @@ def enc_movt(rd: int, imm16: int, cond: int = 0xE) -> int:
 
 def is_excluded(va: int) -> bool:
     return any(s <= va < e for s, e in EXCLUDED_RANGES)
+
+
+def lz_compress(src: bytes) -> bytes:
+    """极简 LZ77 token 流压缩器：
+    - 0x00          : 流结束标记
+    - 0x01..0x7F (n): 紧跟 n 个字面量字节
+    - 0x80..0xFF (b): 紧跟 1 字节 t；dist = ((b & 0x7F) << 4) | (t >> 4) [1..2047]，cnt = (t & 0x0F) + 3 [3..18]
+    """
+    n = len(src)
+    out = bytearray()
+    lit = bytearray()
+
+    def flush_lit() -> None:
+        i = 0
+        while i < len(lit):
+            chunk = lit[i : i + 127]
+            out.append(len(chunk))
+            out.extend(chunk)
+            i += len(chunk)
+        lit.clear()
+
+    ht: dict[bytes, list[int]] = {}
+    pos = 0
+    while pos < n:
+        best_len = 0
+        best_dist = 0
+        if pos + 3 <= n:
+            cands = ht.get(src[pos : pos + 3])
+            if cands:
+                ml = min(18, n - pos)
+                for p in reversed(cands[-32:]):
+                    d = pos - p
+                    if d > 2047:
+                        break
+                    l = 0
+                    while l < ml and src[p + l] == src[pos + l]:
+                        l += 1
+                    if l >= 3 and l > best_len:
+                        best_len = l
+                        best_dist = d
+                        if l == 18:
+                            break
+        if best_len >= 3:
+            flush_lit()
+            for k in range(best_len):
+                if pos + k + 3 <= n:
+                    ht.setdefault(src[pos + k : pos + k + 3], []).append(pos + k)
+            out.append(0x80 | (best_dist >> 4))
+            out.append(((best_dist & 0x0F) << 4) | (best_len - 3))
+            pos += best_len
+        else:
+            if pos + 3 <= n:
+                ht.setdefault(src[pos : pos + 3], []).append(pos)
+            lit.append(src[pos])
+            pos += 1
+    flush_lit()
+    out.append(0)
+    return bytes(out)
+
+
+def lz_decompress(buf: bytes | bytearray, start: int) -> tuple[bytes, int]:
+    """与 ARMv7 Stage-B 解压循环逐字节等价的参考解码器，返回 (解出字节, 结束偏移)。"""
+    out = bytearray()
+    i = start
+    while True:
+        b = buf[i]
+        i += 1
+        if b == 0:
+            break
+        if (b & 0x80) == 0:
+            out.extend(buf[i : i + b])
+            i += b
+        else:
+            t = buf[i]
+            i += 1
+            dist = ((b & 0x7F) << 4) | (t >> 4)
+            cnt = (t & 0x0F) + 3
+            assert 1 <= dist <= len(out), f"非法回溯距离: dist={dist}, out={len(out)}"
+            for _ in range(cnt):
+                out.append(out[-dist])
+    return bytes(out), i
 
 
 def unpack_fflz(data: bytes, start: int) -> bytes:
@@ -131,7 +214,7 @@ def unpack_pure_flash_215(fwup_dat: Path) -> bytes:
 
 
 def build_boot0_trampoline(stock_boot: bytes) -> bytes:
-    """Boot-0：MPIDR 主核守卫 + 472 B 原版 0x00103000 绿灯/电源保持跳板重定位至 0x00024014。"""
+    """Boot-0：MPIDR 主核守卫 + 472 B 原版 0x00103000 绿灯/电源保持跳板（100% 位置无关）。"""
     guard = struct.pack(
         "<5I",
         0xEE100FB0,  # mrc p15, 0, r0, c0, c0, 5  (读取 MPIDR，区分 CPU0 与从核)
@@ -140,7 +223,6 @@ def build_boot0_trampoline(stock_boot: bytes) -> bytes:
         0xE51FF004,  # ldr pc, [pc, #-4]    (从核直接跳回 0x00000100 原厂从核入口)
         0x00000100,
     )
-    # 逐字节复用已真机实测秒开机的原版跳板（不做任何重定位）
     tramp = stock_boot[0x00103000 : 0x001031D8]
     assert rd32(tramp, 0x50) == 0x00000100, "原版 0x00103000 绿灯跳板校验失败！"
     return guard + tramp
@@ -196,8 +278,8 @@ def build_stage_a_stub(va: int) -> bytes:
     return struct.pack(f"<{len(insns)}I", *insns)
 
 
-def build_stage_b_stub(va: int) -> tuple[bytes, int, int, int]:
-    """Stage-B (0x00E78F28..0x00E78FD8, 176 B)：seg1 / (GVFF+Entry2) / seg2 三级热补丁执行器。"""
+def build_stage_b_stub(va: int, enable_lz: bool = True) -> tuple[bytes, int, int, int]:
+    """Stage-B：seg1 / (GVFF+Entry2) / seg2 三级热补丁执行器（enable_lz=True 时支持极简 LZ77 压缩流）。"""
     insns: list[int] = []
     cur = lambda: va + len(insns) * 4
     emit = insns.append
@@ -242,19 +324,58 @@ def build_stage_b_stub(va: int) -> tuple[bytes, int, int, int]:
     idx_sk2 = len(insns); emit(0)
 
     lbl_hunk = cur()
-    emit(0xE4901004)
-    emit(0xE3510000)
-    idx_dn = len(insns); emit(0)
-    emit(0xE4902004)
-    emit(0xE0803002)
+    emit(0xE4901004)                           # ldr  r1, [r0], #4  ; dst_va
+    emit(0xE3510000)                           # cmp  r1, #0
+    idx_dn = len(insns); emit(0)               # beq  .flush
+    emit(0xE4902004)                           # ldr  r2, [r0], #4  ; len / LZ_FLAG
+
+    idx_lz = -1
+    if enable_lz:
+        emit(0xE3120102)                       # tst  r2, #0x80000000
+        idx_lz = len(insns); emit(0)           # bne  .lz
+
+    emit(0xE0803002)                           # add  r3, r0, r2
     lbl_cp = cur()
-    emit(0xE4D04001)
-    emit(0xE4C14001)
-    emit(0xE1500003)
+    emit(0xE4D04001)                           # ldrb r4, [r0], #1
+    emit(0xE4C14001)                           # strb r4, [r1], #1
+    emit(0xE1500003)                           # cmp  r0, r3
     emit(enc_b(cur(), lbl_cp, cond=0x1))
-    emit(0xE2800003)
-    emit(0xE3C00003)
+    lbl_align = cur()
+    emit(0xE2800003)                           # add  r0, r0, #3
+    emit(0xE3C00003)                           # bic  r0, r0, #3
     emit(enc_b(cur(), lbl_hunk))
+
+    if enable_lz:
+        lbl_lz = cur()
+        emit(0xE4D03001)                       # ldrb r3, [r0], #1
+        emit(0xE3530000)                       # cmp  r3, #0
+        emit(enc_b(cur(), lbl_align, cond=0x0))
+        emit(0xE3130080)                       # tst  r3, #0x80
+        idx_match = len(insns); emit(0)        # bne  .match
+        lbl_lit = cur()
+        emit(0xE4D04001)                       # ldrb r4, [r0], #1
+        emit(0xE4C14001)                       # strb r4, [r1], #1
+        emit(0xE2533001)                       # subs r3, r3, #1
+        emit(enc_b(cur(), lbl_lit, cond=0x1))
+        emit(enc_b(cur(), lbl_lz))
+
+        lbl_match = cur()
+        emit(0xE4D04001)                       # ldrb r4, [r0], #1
+        emit(0xE203307F)                       # and  r3, r3, #0x7F
+        emit(0xE1A03203)                       # mov  r3, r3, lsl #4
+        emit(0xE1833224)                       # orr  r3, r3, r4, lsr #4
+        emit(0xE204400F)                       # and  r4, r4, #0x0F
+        emit(0xE2844003)                       # add  r4, r4, #3
+        emit(0xE0415003)                       # sub  r5, r1, r3
+        lbl_mloop = cur()
+        emit(0xE4D56001)                       # ldrb r6, [r5], #1
+        emit(0xE4C16001)                       # strb r6, [r1], #1
+        emit(0xE2544001)                       # subs r4, r4, #1
+        emit(enc_b(cur(), lbl_mloop, cond=0x1))
+        emit(enc_b(cur(), lbl_lz))
+
+        insns[idx_lz]    = enc_b(va + idx_lz    * 4, lbl_lz,    cond=0x1)
+        insns[idx_match] = enc_b(va + idx_match * 4, lbl_match, cond=0x1)
 
     lbl_flush = cur()
     emit(enc_b(cur(), SEG0_CACHE_FN, link=True))
@@ -283,6 +404,7 @@ def extract_hunks(
     target: bytes,
     ranges: list[tuple[int, int]],
     extra_patches: list[tuple[int, bytes]] = (),
+    merge_gap: int = 8,
 ) -> list[tuple[int, bytes]]:
     merged: list[list[int]] = []
     for s, e in ranges:
@@ -292,7 +414,7 @@ def extract_hunks(
                 rs = i
                 while i < e and pure[i] != target[i] and not is_excluded(i):
                     i += 1
-                if merged and rs - merged[-1][1] <= 12 and not any(is_excluded(x) for x in range(merged[-1][1], rs)):
+                if merged and rs - merged[-1][1] <= merge_gap and not any(is_excluded(x) for x in range(merged[-1][1], rs)):
                     merged[-1][1] = i
                 else:
                     merged.append([rs, i])
@@ -322,6 +444,28 @@ def pack_patch_group(anchor1: tuple[int, int], anchor2: tuple[int, int], hunks: 
     return bytes(out)
 
 
+def pack_lz_group(
+    anchor1: tuple[int, int],
+    anchor2: tuple[int, int],
+    target: bytes,
+    ranges: list[tuple[int, int]],
+) -> bytes:
+    out = bytearray()
+    out.extend(struct.pack("<4I", anchor1[0], anchor1[1], anchor2[0], anchor2[1]))
+    for s, e in ranges:
+        raw = target[s:e]
+        comp = lz_compress(raw)
+        dec, end_i = lz_decompress(comp, 0)
+        assert dec == raw and end_i == len(comp), f"LZ77 往返校验失败 @ {s:#x}"
+        out.extend(struct.pack("<2I", s, LZ_FLAG | len(raw)))
+        out.extend(comp)
+        pad = (-len(comp)) & 3
+        if pad:
+            out.extend(b"\x00" * pad)
+    out.extend(struct.pack("<I", 0))
+    return bytes(out)
+
+
 def simulate_apply_group(mem: bytearray, mini_img: bytes, tbl_va: int) -> bool:
     p = tbl_va
     a1, e1, a2, e2 = struct.unpack_from("<4I", mini_img, p)
@@ -335,12 +479,25 @@ def simulate_apply_group(mem: bytearray, mini_img: bytes, tbl_va: int) -> bool:
             break
         length = struct.unpack_from("<I", mini_img, p)[0]
         p += 4
-        mem[dest : dest + length] = mini_img[p : p + length]
-        p = (p + length + 3) & ~3
+        if length & LZ_FLAG:
+            dec, end_p = lz_decompress(mini_img, p)
+            assert len(dec) == (length & 0x7FFFFFFF)
+            mem[dest : dest + len(dec)] = dec
+            p = (end_p + 3) & ~3
+        else:
+            mem[dest : dest + length] = mini_img[p : p + length]
+            p = (p + length + 3) & ~3
     return True
 
 
-def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, out_dir: Path, verbose: bool = False) -> dict:
+def build_fastboot_package(
+    stock_sd: Path,
+    fwup_dat: Path,
+    target_boot: Path,
+    out_dir: Path,
+    use_lz: bool = True,
+    verbose: bool = False,
+) -> dict:
     stock_boot_path = stock_sd / "ffboot.bin"
     ffsys_path = stock_sd / "ffsys.bin"
     for p in (stock_boot_path, ffsys_path, fwup_dat, target_boot):
@@ -355,10 +512,13 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
     if len(target) != len(pure):
         raise ValueError(f"目标镜像长度异常: {len(target)} != {len(pure)}")
 
-    # 1. 构建 3 段汇编桩
+    # 1. 自动检查 seg0 尾洞可用空间并构建 3 段汇编桩
+    enable_lz = use_lz and (not any(target[STAGE_B_LZ_VA:STAGE_B_LIMIT_VA]))
+    stage_b_va = STAGE_B_LZ_VA if enable_lz else STAGE_B_RAW_VA
+
     boot0_blob = build_boot0_trampoline(stock_boot)
     stage_a_blob = build_stage_a_stub(STAGE_A_VA)
-    stage_b_blob, b1_va, b2_va, b3_va = build_stage_b_stub(STAGE_B_BASE_VA)
+    stage_b_blob, b1_va, b2_va, b3_va = build_stage_b_stub(stage_b_va, enable_lz=enable_lz)
 
     assert BOOT0_VA + len(boot0_blob) <= STAGE_A_VA
     assert STAGE_A_VA + len(stage_a_blob) <= TBL_PTRS_VA
@@ -366,44 +526,51 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
     assert rd32(pure, SEG0_HOOK_B2_VA) == 0xE1A09000
     assert rd32(pure, SEG0_HOOK_B3_VA) == 0xE1A09000
     assert rd32(pure, LOADER_STAGE_A_AT) == 0xE1A06000
-    assert not any(target[STAGE_B_BASE_VA : STAGE_B_BASE_VA + len(stage_b_blob)]), "seg0 尾洞非全零！"
+    assert not any(target[stage_b_va : stage_b_va + len(stage_b_blob)]), "seg0 尾洞非全零！"
 
     # 2. 提取 4 组差分补丁表
     seg0_extra = [
-        (STAGE_B_BASE_VA, stage_b_blob),
+        (stage_b_va, stage_b_blob),
         (SEG0_HOOK_B1_VA, struct.pack("<I", enc_b(SEG0_HOOK_B1_VA, b1_va, link=True))),
         (SEG0_HOOK_B2_VA, struct.pack("<I", enc_b(SEG0_HOOK_B2_VA, b2_va, link=True))),
         (SEG0_HOOK_B3_VA, struct.pack("<I", enc_b(SEG0_HOOK_B3_VA, b3_va, link=True))),
     ]
-    h0 = extract_hunks(pure, target, [(0x00B51000, 0x010EE000)], extra_patches=seg0_extra)
-    h1 = extract_hunks(pure, target, [(0x0156D000, 0x01D03000)])
-    h2 = extract_hunks(pure, target, [(0x001E0000, 0x00620000), (0x006F0000, 0x00790000)])
-    h3 = extract_hunks(pure, target, [(0x02658000, 0x030DC000)])
+    h0 = extract_hunks(pure, target, [(0x00B51000, 0x010ED000)], extra_patches=seg0_extra, merge_gap=8)
+    h1 = extract_hunks(pure, target, [(0x0156D000, 0x01D03000)], merge_gap=8)
+    h3 = extract_hunks(pure, target, [(0x02658000, 0x030DC000)], merge_gap=8)
 
-    g0 = pack_patch_group((0x00B51004, rd32(pure, 0x00B51004)), (SEG0_HOOK_B1_VA, 0xE1A00006), h0)
-    g1 = pack_patch_group((0x0156D004, rd32(pure, 0x0156D004)), (0x01751164, rd32(pure, 0x01751164)), h1)
-    g2 = pack_patch_group((0x005B5E98, rd32(pure, 0x005B5E98)), (0x006F0000, rd32(pure, 0x006F0000)), h2)
-    g3 = pack_patch_group((0x026581D0, rd32(pure, 0x026581D0)), (0x029D33E4, rd32(pure, 0x029D33E4)), h3)
+    if enable_lz:
+        gvff_end = max(i for i in range(0x00614000, 0x00620000) if target[i] != 0) + 1
+        e2_end   = max(i for i in range(0x00781000, 0x00790000) if target[i] != 0) + 1
+        assert not any(pure[0x00614000:gvff_end]), "原厂 GVFF 尾洞非全零！"
+        assert not any(pure[0x00781000:e2_end]), "原厂 Entry2 尾洞非全零！"
+        # 确认 GVFF 与 Entry2 除尾洞外无额外差异
+        assert pure[0x001E0000:0x00614000] == target[0x001E0000:0x00614000]
+        assert pure[0x006F0000:0x00781000] == target[0x006F0000:0x00781000]
+        g0 = pack_patch_group((0x00B51004, rd32(pure, 0x00B51004)), (SEG0_HOOK_B2_VA, rd32(pure, SEG0_HOOK_B2_VA)), h0)
+        g1 = pack_patch_group((0x0156D004, rd32(pure, 0x0156D004)), (0x0156D01C, rd32(pure, 0x0156D01C)), h1)
+        g2 = pack_lz_group((0x001E0000, rd32(pure, 0x001E0000)), (0x006F0000, rd32(pure, 0x006F0000)), target, [(0x00614000, gvff_end), (0x00781000, e2_end)])
+        g3 = pack_patch_group((0x02658000, rd32(pure, 0x02658000)), (0x0265823C, rd32(pure, 0x0265823C)), h3)
+    else:
+        h2 = extract_hunks(pure, target, [(0x001E0000, 0x00620000), (0x006F0000, 0x00790000)], merge_gap=12)
+        g0 = pack_patch_group((0x00B51004, rd32(pure, 0x00B51004)), (SEG0_HOOK_B1_VA, 0xE1A00006), h0)
+        g1 = pack_patch_group((0x0156D004, rd32(pure, 0x0156D004)), (0x01751164, rd32(pure, 0x01751164)), h1)
+        g2 = pack_patch_group((0x005B5E98, rd32(pure, 0x005B5E98)), (0x006F0000, rd32(pure, 0x006F0000)), h2)
+        g3 = pack_patch_group((0x026581D0, rd32(pure, 0x026581D0)), (0x029D33E4, rd32(pure, 0x029D33E4)), h3)
 
     cursor = PATCH_DATA_START
-    tbl0_va = cursor; cursor += len(g0)
-    tbl1_va = cursor; cursor += len(g1)
-    tbl2_va = cursor; cursor += len(g2)
-    tbl3_va = cursor; cursor += len(g3)
-    assert cursor <= SAFE_LIMIT_VA, f"快启补丁表超出安全空区: {cursor:#x} > {SAFE_LIMIT_VA:#x}"
+    tbl0_va = cursor; cursor = (cursor + len(g0) + 3) & ~3
+    tbl1_va = cursor; cursor = (cursor + len(g1) + 3) & ~3
+    tbl2_va = cursor; cursor = (cursor + len(g2) + 3) & ~3
+    tbl3_va = cursor; cursor = (cursor + len(g3) + 3) & ~3
+    limit = SAFE_LIMIT_VA if enable_lz else 0x0003FF00
+    assert cursor <= limit, f"快启补丁表超出安全空区: {cursor:#x} > {limit:#x}"
 
     mini_size = (cursor + 0xFFF) & ~0xFFF
 
-    # 3. 组装迷你快启 ffboot.bin（复用 72 KiB Loader + 还原 4 处原厂内置 Flash 冷启动指令）
+    # 3. 组装迷你快启 ffboot.bin（复用原厂 72 KiB 内置 Flash 冷启动 Loader）
     mini = bytearray(mini_size)
-    mini[0x00000000 : 0x00012000] = stock_boot[0x00000000 : 0x00012000]
-    for va in (0x000005A8, 0x000005F4, 0x00000678):
-        assert rd32(mini, va) == 0xE3530000
-        struct.pack_into("<I", mini, va, 0xE3530001)
-    assert rd32(mini, 0x000004B0) == 0xE3A00000
-    struct.pack_into("<I", mini, 0x000004B0, enc_b(0x000004B0, 0x0000D104, link=True))
-
-    assert rd32(mini, 0x00000020) == 0x00103000
+    mini[0x00000000 : 0x00024000] = pure[0x00000000 : 0x00024000]
     struct.pack_into("<I", mini, 0x00000020, BOOT0_VA)
     assert rd32(mini, LOADER_STAGE_A_AT) == 0xE1A06000
     struct.pack_into("<I", mini, LOADER_STAGE_A_AT, enc_b(LOADER_STAGE_A_AT, STAGE_A_VA, link=True))
@@ -415,9 +582,9 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
     mini[tbl1_va : tbl1_va + len(g1)] = g1
     mini[tbl2_va : tbl2_va + len(g2)] = g2
     mini[tbl3_va : tbl3_va + len(g3)] = g3
-    assert not any(mini[0x00011D20 : 0x00024000]), "BSS/栈区非全零！"
+    assert not any(mini[0x00011D20 : 0x00020000]), "Loader BSS/栈区 [0x11D20..0x20000) 非全零！"
 
-    # 4. 五段字节级回环仿真验证（逐字节比对 SHA-256 + 非 2.15 锚点安全回退测试）
+    # 4. 五段字节级回环仿真验证（逐字节比对 + 非 2.15 锚点安全回退测试）
     sim = bytearray(pure)
     assert simulate_apply_group(sim, mini, tbl0_va)
     assert simulate_apply_group(sim, mini, tbl1_va)
@@ -447,7 +614,7 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
         for title, base_va, blob in (
             ("Boot-0 guard", BOOT0_VA, boot0_blob[:20]),
             ("Stage-A", STAGE_A_VA, stage_a_blob),
-            ("Stage-B", STAGE_B_BASE_VA, stage_b_blob),
+            ("Stage-B", stage_b_va, stage_b_blob),
         ):
             print(f"\n--- {title} ({base_va:#010x}..{base_va+len(blob):#010x}) ---")
             for off in range(0, len(blob), 4):
@@ -471,6 +638,8 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
     return {
         "out_dir": str(out_dir),
         "mini_size": len(mini),
+        "mode": "LZ77" if enable_lz else "RAW",
+        "end_va": cursor,
         "headroom_to_kernel": 0x40000 - cursor,
         "boot_sha256": boot_sha,
         "sys_sha256": sys_sha,
@@ -479,16 +648,24 @@ def build_fastboot_package(stock_sd: Path, fwup_dat: Path, target_boot: Path, ou
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stock-sd", type=Path, required=True, help="含原厂黄金母本 ffboot.bin 与 ffsys.bin 的目录")
-    parser.add_argument("--fwup-dat", type=Path, required=True, help="Fujifilm 官方 X-H1 2.15 固件 FWUP0015.DAT")
-    parser.add_argument("--target-boot", type=Path, required=True, help="完整的 51 MB 目标增强版 ffboot.bin")
+    parser.add_argument("--stock-sd", type=Path, required=True, help="含原版 X-H1 2.15 ffboot.bin 与 ffsys.bin 的目录")
+    parser.add_argument("--fwup-dat", type=Path, required=True, help="官方 X-H1 2.15 升级包 FWUP0015.DAT")
+    parser.add_argument("--target-boot", type=Path, required=True, help="目标 51 MB 完整增强版 ffboot.bin")
     parser.add_argument("--out", type=Path, required=True, help="输出快启包目录")
-    parser.add_argument("--verbose", action="store_true", help="打印 Boot-0 / Stage-A / Stage-B 反汇编")
+    parser.add_argument("--no-lz", action="store_true", help="禁用 LZ77 压缩流，强制使用原样拷贝模式")
+    parser.add_argument("--verbose", action="store_true", help="打印各汇编桩反汇编明细")
     args = parser.parse_args()
 
-    info = build_fastboot_package(args.stock_sd, args.fwup_dat, args.target_boot, args.out, verbose=args.verbose)
-    print(f"X-H1 2.15 Ultimate 快启包构建并 5 段回环验证通过 -> {info['out_dir']}")
-    print(f"  ffboot.bin : {info['mini_size']:,} B ({info['mini_size']//1024} KiB, 距 0x40000 富余 {info['headroom_to_kernel']:,} B)")
+    info = build_fastboot_package(
+        args.stock_sd.resolve(),
+        args.fwup_dat.resolve(),
+        args.target_boot.resolve(),
+        args.out.resolve(),
+        use_lz=not args.no_lz,
+        verbose=args.verbose,
+    )
+    print(f"X-H1 2.15 Ultimate 快启包（{info['mode']}）构建并 5 段回环验证通过 -> {info['out_dir']}")
+    print(f"  ffboot.bin : {info['mini_size']:,} B ({info['mini_size'] // 1024} KiB, 尾址 {info['end_va']:#08x}, 距 0x40000 富余 {info['headroom_to_kernel']:,} B)")
     print(f"  ffboot SHA : {info['boot_sha256']}")
     print(f"  ffsys  SHA : {info['sys_sha256']}")
 
