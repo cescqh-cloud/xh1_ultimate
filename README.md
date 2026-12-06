@@ -2,6 +2,9 @@
 
 适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.5 修复了高光/阴影卡死和档位显示，Q 菜单恢复 0.5 档，视频菜单放开全部 6 款新增胶片，并新增 **228 KiB 秒开机快启包**。
 
+> [!IMPORTANT]
+> **本项目为非官方社区项目，仅供学习与技术研究，与富士官方无隶属关系，也未获其认可。** 使用前请阅读[免责声明](#免责声明)。
+
 [下载 v1.1.5 快启版（推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
 
 快启版只让相机从 SD 卡读取 228 KiB，固件本体从机身内置 Flash 只读加载，再用内存热补丁写入增强功能，不写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
@@ -254,4 +257,4 @@ python scripts/verify_effect_help.py --stock path/to/orig_ffboot.bin --image sd_
 - 完整逆向与排雷实录见：[JOURNEY.md](JOURNEY.md)
 
 ## 免责声明
-本项目仅用于个人摄影设备的技术学习与研究。尽管采用纯内存 SD 卡双启动并经过全量静态与仿真验收，但修改相机固件运行逻辑仍存在未知风险，使用本项目即代表你自行承担相关责任。请确保电量充足并始终保留原厂备份。
+本项目按现状提供，不保证稳定性或兼容性。SD 卡启动不写入机身固件，但不等于没有风险，仍可能出现启动失败、异常或数据丢失。请先备份照片和相机设置，仅在支持的 X-H1 2.15 上使用独立测试卡验证，不要将项目文件刷入机身。
