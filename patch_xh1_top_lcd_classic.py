@@ -1,0 +1,686 @@
+"""X-H1 2.15 Classic Shoulder Display — Stage S1/S2 复古胶卷与大尺寸图形肩屏补丁。
+
+支持三种模式（通过 --experimental-classic-lcd 启用，默认关闭；--classic-lcd-mode 选择子模式）：
+1. vintage（默认，S2 复古胶卷 MVP + 原厂安全动态切换）：
+   - 全 22 款（20 档构建为 20 款）128×128 1bpp 原创单色复古胶卷盒标签，严格按实时 MODE ID 映射
+     （严格区分 RA=MODE 22 与 ACROS+R=MODE 15 / ACROS+Ye=16 / ACROS+G=17，未知值回退原厂）；
+   - 机内无需换卡/无需改 NVRAM 的原厂动态切换：读取原厂「屏幕设置 → 副显示屏设置 → 静态模式」
+     底部 4 个自定义图标槽（0x026B2AE0(5..8)），任一槽位开启「胶片模拟 (0x14)」时显示复古胶卷，
+     关闭「胶片模拟」则实时无痕切回 100% 原厂专业参数肩屏；
+   - 22 款标签采用极简 LZ77 独立压缩（合计 10,108 B）存于 Entry2 尾洞，DotLCD 消费者读取位图时按需
+     解压至 SEG2_TAIL_CAVE 唯一一块 2,048 B RW 缓冲区（生产者仅入队，每款拥有唯一 glyph_id 0x1E5..0x1FA，
+     原厂双缓冲差分 0x0268F1BC 自动触发无闪烁刷新），100% 兼容 200 KiB 以内秒开机快启。
+2. vintage-always：
+   - 与 vintage 相同的 22 款复古胶卷标签，但在静态拍照 P/S/A/M 下始终显示复古胶卷，不检查副屏自定义槽位。
+3. diag（S1 大尺寸图形绘制可行性四级诊断包，保留供回归）：
+   - NC=32×26 / EB=64×64 / NN=96×96 / RA=128×128，其余胶片与模式全部回退原厂。
+
+严格安全边界：
+- 仅作用于静态拍照 P/S/A/M 且 ui_state==0；录像、回放、菜单、非 P/S/A/M 及未知值 100% 走原厂路径；
+- 不修改原厂字模表 0x0102D724、不修改底层 LCD 驱动、不写入机身 Flash、不污染 NVRAM；
+- SEG0_CODE_CAVE 的查找桩占用 S1 180 B / S2 204 B，严格保留快启 Stage-B LZ77 空洞 0x00E78EC0；
+- 关闭 --experimental-classic-lcd 时与基线构建逐字节一致。
+"""
+from __future__ import annotations
+
+import hashlib
+import struct
+
+import build_fastboot as fb_lz
+import patch_xh1_film_suite as arm
+import patch_xh1_top_lcd as top_lcd
+import tools.classic_lcd_assets as assets
+
+# 原厂基线锚点与关键地址（仅适用于 X-H1 2.15）
+STOCK_SHA256 = top_lcd.STOCK_SHA256
+NATIVE_TEMPLATE = 0x02D37A24
+TEMPLATE_SIZE = 0x54
+DISPATCH_CALL_VA = 0x0271346C       # 0x02713424 内唯一调用静态拍照肩屏布局 0x029CD994 的指令
+DISPATCH_ORIG_WORD = 0xEB0AE948     # bl #0x029CD994
+NATIVE_PHOTO_DRAW_VA = 0x029CD994
+NATIVE_ENQUEUE_VA = 0x0265AFFC
+NATIVE_MEMCPY_VA = 0x00D3B3CC
+NATIVE_SLOT_GETTER_VA = 0x026B2AE0  # 读取原厂「副显示屏设置」8 个自定义槽位
+
+CLASSIC_MODES = ("vintage", "vintage-always", "diag")
+
+# 已完成全固件零引用审计的尾洞边界（保留尾部安全余量）
+SEG0_TAIL_START = 0x010EC7B0
+SEG0_TAIL_END = 0x010ECFE0          # 距 seg0 len 边界 0x010ED000 留 32 B 余量，总计 2,096 B
+SEG2_TAIL_START = 0x030DB280
+SEG2_TAIL_END = 0x030DBF80          # 距 seg2 尾界 0x030DC000 留 128 B 余量，总计 3,328 B
+
+# S2 运行时单一 2,048 B RW 解压缓冲区与状态变量（均位于 SEG2_TAIL_CAVE，初始全零不占快启体积）
+S2_BASE_TPL_VA = 0x030DB280         # 84 B 基准模板 (w=128, h=128, x=0, y=0)
+S2_LAST_TAG_VA = 0x030DB2FC         # 4 B 已解压胶片标记 (slot_idx + 1, 初值 0)
+S2_DECOMP_BUF_VA = 0x030DB300       # 2,048 B 运行时 128×128 1bpp 解压缓冲 [0x030DB300..0x030DBB00)
+
+# 与 patch_xh1_top_lcd.py 共享的三个查找位（原指令均为 ldr r4, [fp, #-0x30]）
+LOOKUPS = top_lcd.LOOKUPS
+FIRST_CLASSIC_GLYPH = 0x1E5         # 严格避开原厂 0x000..0x1DE 与 32×26 胶片扩展 0x1DF..0x1E4
+
+# S1 四级诊断图案规格：(标签, MODE_ID, glyph_id, width, height, x, y, 存放段)
+DIAG_SPECS = (
+    ("32x26",   19, 0x1E5,  32,  26, 48, 51, "seg0_tail"),
+    ("64x64",   20, 0x1E6,  64,  64, 32, 32, "seg0_tail"),
+    ("96x96",   21, 0x1E7,  96,  96, 16, 16, "seg2_tail"),
+    ("128x128", 22, 0x1E8, 128, 128,  0,  0, "seg2_tail"),
+)
+
+DIGIT_FONT = {k: assets.FONT_5X7[k] for k in "01234689"}
+
+
+def diag_bitmap(width: int, height: int) -> bytes:
+    """生成 S1 专用 1bpp MSB-first 诊断位图（外框 + 四角方向标 + 棋盘格 + 尺寸字标）。"""
+    stride = (width + 7) // 8
+    px = [[0] * width for _ in range(height)]
+
+    for x in range(width):
+        px[0][x] = 1
+        px[height - 1][x] = 1
+    for y in range(height):
+        px[y][0] = 1
+        px[y][width - 1] = 1
+
+    if width >= 64 and height >= 64:
+        for x in range(3, width - 3, 2):
+            px[3][x] = 1
+            px[height - 4][x] = 1
+        for y in range(3, height - 3, 2):
+            px[y][3] = 1
+            px[y][width - 4] = 1
+
+    blk = 6 if width < 64 else (10 if width < 96 else 14)
+    thick = 2 if width < 64 else 4
+    margin = 2 if width < 64 else 5
+    for y in range(margin, margin + blk):
+        for x in range(margin, margin + blk):
+            if x < margin + thick or y < margin + thick:
+                px[y][x] = 1
+    for y in range(margin, margin + blk):
+        for x in range(width - margin - blk, width - margin):
+            if (x - (width - margin - blk)) >= (y - margin):
+                px[y][x] = 1
+    sq = max(4, blk // 2 + 2)
+    for y in range(height - margin - sq, height - margin):
+        for x in range(width - margin - sq, width - margin):
+            px[y][x] = 1
+    cx, cy = margin + blk // 2, height - margin - blk // 2
+    for d in range(-blk // 2, blk // 2 + 1):
+        if 1 <= cy + d < height - 1:
+            px[cy + d][cx] = 1
+        if 1 <= cx + d < width - 1:
+            px[cy][cx + d] = 1
+
+    if width >= 64:
+        cell = 4 if width == 64 else 8
+        pad = margin + blk + 2
+        for y in range(pad, height - pad):
+            for x in range(pad, width - pad):
+                if ((x // cell) + (y // cell)) & 1:
+                    px[y][x] = 1
+
+    text = str(width)
+    scale = 1 if width < 64 else (2 if width < 128 else 3)
+    char_w, char_h, gap = 5 * scale, 7 * scale, scale
+    total_w = len(text) * char_w + (len(text) - 1) * gap
+    box_pad = 2 if width < 64 else 4
+    bx0 = (width - total_w) // 2 - box_pad
+    by0 = (height - char_h) // 2 - box_pad
+    bx1 = bx0 + total_w + box_pad * 2
+    by1 = by0 + char_h + box_pad * 2
+    for y in range(max(1, by0), min(height - 1, by1)):
+        for x in range(max(1, bx0), min(width - 1, bx1)):
+            px[y][x] = 0
+    if width >= 64:
+        for x in range(max(1, bx0), min(width - 1, bx1)):
+            px[by0][x] = 1
+            px[by1 - 1][x] = 1
+        for y in range(max(1, by0), min(height - 1, by1)):
+            px[y][bx0] = 1
+            px[y][bx1 - 1] = 1
+
+    tx0 = (width - total_w) // 2
+    ty0 = (height - char_h) // 2
+    for idx, ch in enumerate(text):
+        glyph = DIGIT_FONT[ch]
+        ox = tx0 + idx * (char_w + gap)
+        for gy, row in enumerate(glyph):
+            for gx, bit in enumerate(row):
+                if bit == "1":
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            px[ty0 + gy * scale + dy][ox + gx * scale + dx] = 1
+
+    out = bytearray(stride * height)
+    for y in range(height):
+        for x in range(width):
+            if px[y][x]:
+                out[y * stride + (x >> 3)] |= 1 << (7 - (x & 7))
+    return bytes(out)
+
+
+def _build_lookup_stubs(
+    stub_start: int,
+    first_glyph: int,
+    last_glyph: int,
+    desc_table_va: int,
+    *,
+    bitmap_prepare_va: int | None = None,
+) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+    """在 seg0 代码洞构建三个零破坏查找适配器（仅改 r4，完整保留其余寄存器、LR、SP、CPSR）。"""
+    blob = bytearray()
+    patches: list[tuple[int, int, int, str]] = []
+    adjusted_base = (desc_table_va - first_glyph * 8) & 0xFFFFFFFF
+    for site, source_reg in LOOKUPS:
+        entry = stub_start + len(blob)
+        words = [
+            0xE92D1000,                              # push {ip}
+            0xE10FC000,                              # mrs  ip, cpsr
+            arm.enc_movw(4, first_glyph),            # movw r4, #first_glyph
+            0xE1500004 | (source_reg << 16),         # cmp  r<src>, r4
+            0,                                       # blo  .native
+            arm.enc_movw(4, last_glyph),             # movw r4, #last_glyph
+            0xE1500004 | (source_reg << 16),         # cmp  r<src>, r4
+            0,                                       # bhi  .native
+            arm.enc_movw(4, adjusted_base & 0xFFFF), # movw r4, #lo(adjusted_base)
+            arm.enc_movt(4, adjusted_base >> 16),    # movt r4, #hi(adjusted_base)
+        ]
+        if bitmap_prepare_va is not None and site == 0x00CE38E0:
+            # 唯一位图消费点：先保存全部活寄存器与 ip 中暂存的 CPSR。
+            # 外层 4 B + 此处 52 B 保持调用 helper 时栈 8 B 对齐。
+            words.extend((0xE92D5FEF, 0xE1A00000 | source_reg))  # push; mov r0, glyph
+            words.extend((arm.enc_movw(12, FIRST_CLASSIC_GLYPH), 0xE150000C))
+            words.append(arm.enc_b(entry + len(words) * 4, bitmap_prepare_va, cond=2, link=True))
+            words.append(0xE8BD5FEF)
+        done_branch = len(words)
+        words.append(0)
+        native = len(words)
+        words.append(0xE51B4030)                         # .native: ldr r4, [fp, #-0x30]
+        done = len(words)
+        words.extend((0xE128F00C, 0xE8BD1000, 0))        # msr cpsr_f, ip; pop {ip}; b resume
+        words[4] = arm.enc_b(entry + 16, entry + native * 4, cond=3)
+        words[7] = arm.enc_b(entry + 28, entry + native * 4, cond=8)
+        words[done_branch] = arm.enc_b(entry + done_branch * 4, entry + done * 4)
+        words[-1] = arm.enc_b(entry + (len(words) - 1) * 4, site + 4)
+        blob += struct.pack(f"<{len(words)}I", *words)
+        patches.append((site, 0xE51B4030, arm.enc_b(site, entry), "Classic DotLCD glyph lookup"))
+    patches.extend((
+        (0x00CE3834, arm.enc_movw(12, 0x1DD), arm.enc_movw(12, last_glyph), "Classic DotLCD height bound"),
+        (0x00CE38D4, arm.enc_movw(2, 0x1DE), arm.enc_movw(2, last_glyph), "Classic DotLCD bitmap bound"),
+    ))
+    return bytes(blob), patches
+
+
+# ===========================================================================
+# S1 诊断模式构建函数（保留供回归验证）
+# ===========================================================================
+def build_s1_resources(
+    seg0_code_va: int,
+    films_for_32x26: list[dict] | None = None,
+) -> dict:
+    """构建 S1 诊断图资源（4 级未压缩位图直读）。"""
+    film_specs = top_lcd.selected_films(films_for_32x26) if films_for_32x26 else []
+    first_glyph = top_lcd.FIRST_GLYPH if film_specs else FIRST_CLASSIC_GLYPH
+    last_glyph = DIAG_SPECS[-1][2]
+    slot_count = last_glyph - first_glyph + 1
+
+    seg0_tail = bytearray(slot_count * 8)
+    seg2_tail = bytearray()
+    desc_bytes = bytearray(slot_count * 8)
+
+    def alloc_seg0_tail(data: bytes) -> int:
+        pad = (-len(seg0_tail)) & 3
+        if pad:
+            seg0_tail.extend(b"\x00" * pad)
+        va = SEG0_TAIL_START + len(seg0_tail)
+        seg0_tail.extend(data)
+        if SEG0_TAIL_START + len(seg0_tail) > SEG0_TAIL_END:
+            raise ValueError(f"SEG0_TAIL_CAVE 溢出: {SEG0_TAIL_START + len(seg0_tail):#x} > {SEG0_TAIL_END:#x}")
+        return va
+
+    def alloc_seg2_tail(data: bytes) -> int:
+        pad = (-len(seg2_tail)) & 3
+        if pad:
+            seg2_tail.extend(b"\x00" * pad)
+        va = SEG2_TAIL_START + len(seg2_tail)
+        seg2_tail.extend(data)
+        if SEG2_TAIL_START + len(seg2_tail) > SEG2_TAIL_END:
+            raise ValueError(f"SEG2_TAIL_CAVE 溢出: {SEG2_TAIL_START + len(seg2_tail):#x} > {SEG2_TAIL_END:#x}")
+        return va
+
+    film_meta = {}
+    for idx, (key, _ui, _mode) in enumerate(film_specs):
+        gid = top_lcd.FIRST_GLYPH + idx
+        ptr = alloc_seg0_tail(top_lcd.film_bitmap(key))
+        struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 32, 26, 0, ptr)
+        film_meta[key] = {"glyph_id": hex(gid), "bitmap_va": hex(ptr)}
+
+    diag_meta = {}
+    for label, mode_id, gid, w, h, x, y, region in DIAG_SPECS:
+        bmp = diag_bitmap(w, h)
+        ptr = alloc_seg0_tail(bmp) if region == "seg0_tail" else alloc_seg2_tail(bmp)
+        struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, w, h, 0, ptr)
+        diag_meta[label] = {
+            "mode_id": mode_id, "glyph_id": hex(gid), "size": [w, h],
+            "pos": [x, y], "bytes": len(bmp), "bitmap_va": hex(ptr), "region": region,
+        }
+
+    seg0_tail[: len(desc_bytes)] = desc_bytes
+    lookup_code, lookup_patches = _build_lookup_stubs(seg0_code_va, first_glyph, last_glyph, SEG0_TAIL_START)
+
+    return {
+        "lookup_code": lookup_code,
+        "lookup_patches": lookup_patches,
+        "seg0_tail_va": SEG0_TAIL_START,
+        "seg0_tail_blob": bytes(seg0_tail),
+        "seg2_tail_va": SEG2_TAIL_START,
+        "seg2_tail_blob": bytes(seg2_tail),
+        "meta": {
+            "stage": "S1-diagnostic",
+            "mode": "diag",
+            "descriptor_va": hex(SEG0_TAIL_START),
+            "first_glyph": hex(first_glyph),
+            "last_glyph": hex(last_glyph),
+            "lookup_code_va": hex(seg0_code_va),
+            "lookup_code_bytes": len(lookup_code),
+            "seg0_tail_bytes": len(seg0_tail),
+            "seg2_tail_bytes": len(seg2_tail),
+            "diag_glyphs": diag_meta,
+            "merged_32x26_films": film_meta,
+        },
+    }
+
+
+def build_s1_templates(buf: bytes | bytearray) -> bytes:
+    """基于原厂 84 B 模板 0x02D37A24 生成 4 个 S1 诊断图模板。"""
+    native = bytes(buf[NATIVE_TEMPLATE : NATIVE_TEMPLATE + TEMPLATE_SIZE])
+    if (
+        struct.unpack_from("<I", native, 4)[0] != 0x9F
+        or struct.unpack_from("<I", native, 12)[0] != 0x12
+        or struct.unpack_from("<2H", native, 24) != (32, 26)
+    ):
+        raise ValueError("原厂肩屏模板 0x02D37A24 格式校验失败")
+    out = bytearray()
+    for _label, _mode_id, gid, w, h, x, y, _region in DIAG_SPECS:
+        tpl = bytearray(native)
+        struct.pack_into("<I", tpl, 0x04, gid)
+        struct.pack_into("<2H", tpl, 0x14, x, y)
+        struct.pack_into("<2H", tpl, 0x18, w, h)
+        out += tpl
+    return bytes(out)
+
+
+def build_s1_dispatch_hook(stub_va: int, templates_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+    """构建 S1 诊断图调度桩（挂 0x0271346C，仅用 r3/ip 保护 r0..r2 回退原厂）。"""
+    words: list[int] = []
+    labels: dict[str, int] = {}
+    fixups: list[tuple[int, str | int, int, bool]] = []
+    emit = words.append
+
+    def mark(name: str) -> None:
+        labels[name] = stub_va + len(words) * 4
+
+    def branch(target: str | int, cond: int = 14, *, link: bool = False) -> None:
+        fixups.append((len(words), target, cond, link))
+        emit(0)
+
+    def load_u32(reg: int, val: int) -> None:
+        emit(arm.enc_movw(reg, val & 0xFFFF))
+        if val > 0xFFFF:
+            emit(arm.enc_movt(reg, val >> 16))
+
+    mark("entry")
+    load_u32(3, 0x02598054)
+    emit(0xE5D33062)
+    emit(arm.enc_cmp_imm8(3, 0))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=1)
+
+    load_u32(3, 0x012F170C)
+    emit(0xE5933000)
+    emit(arm.enc_cmp_imm8(3, 0))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=0)
+    emit(0xE5D3C000)
+    emit(arm.enc_sub_imm8(12, 12, 0x21))
+    emit(arm.enc_cmp_imm8(12, 3))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=8)
+
+    emit(0xE5D3C06F)
+    emit(arm.enc_sub_imm8(12, 12, 19))
+    emit(arm.enc_cmp_imm8(12, len(DIAG_SPECS) - 1))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=8)
+
+    emit(0xE92D4010)
+    emit(arm.enc_sub_imm8(13, 13, 88))
+    emit(arm.enc_mov_imm(3, TEMPLATE_SIZE))
+    emit(0xE001039C)
+    load_u32(4, templates_va)
+    emit(0xE0841001)
+    emit(0xE1A0000D)
+    emit(arm.enc_mov_imm(2, TEMPLATE_SIZE))
+    branch(NATIVE_MEMCPY_VA, link=True)
+    emit(0xE1A0000D)
+    branch(NATIVE_ENQUEUE_VA, link=True)
+    emit(arm.enc_add_imm8(13, 13, 88))
+    emit(0xE8BD8010)
+
+    for idx, target, cond, link in fixups:
+        dst = labels[target] if isinstance(target, str) else target
+        words[idx] = arm.enc_b(stub_va + idx * 4, dst, cond=cond, link=link)
+
+    return struct.pack(f"<{len(words)}I", *words), [
+        (DISPATCH_CALL_VA, DISPATCH_ORIG_WORD, arm.enc_b(DISPATCH_CALL_VA, labels["entry"], link=True),
+         "Classic DotLCD S1 photo dispatch hook")
+    ]
+
+
+# ===========================================================================
+# S2 复古胶卷 MVP（全 22 款 / 20 档边界 + 运行时 LZ77 解压 + 动态原厂切换）
+# ===========================================================================
+def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
+    """按本次构建档位（20 或 22）返回启用的复古胶卷规格列表。"""
+    if film_count not in (20, 22):
+        raise ValueError(f"复古肩屏仅支持 20 或 22 档构建，当前={film_count}")
+    return [s for s in assets.VINTAGE_FILM_SPECS if film_count == 22 or s[7]]
+
+
+def build_s2_vintage_bundle(
+    buf: bytes | bytearray,
+    seg0_code_va: int,
+    entry2_pack_va: int,
+    film_count: int,
+    *,
+    bitmap_prepare_va: int,
+    films_for_32x26: list[dict] | None = None,
+    dynamic_toggle: bool = True,
+) -> dict:
+    """构建 S2 全套复古胶卷资源：
+    - SEG0_TAIL_CAVE：扩展描述符表（0x1E5..0x1FA，全部 128×128 指向 S2_DECOMP_BUF_VA=0x030DB300）
+      + 可选合入 6 款 32×26 胶片字模（0x1DF..0x1E4）；
+    - Entry2 尾洞 (entry2_pack_va)：u32 指针表 + 各款独立 LZ77 压缩流（22 款合计仅 ~9.9 KiB）；
+    - SEG2_TAIL_CAVE：仅静态写入 84 B 基准模板 (S2_BASE_TPL_VA)，后续 2,048 B 解压缓冲保持全零；
+    - SEG1_RO_CAVE：25 B MODE->slot_idx 查表（无效 MODE 与 20 档下的 FC/P4 填 0xFF）。
+    """
+    specs = active_vintage_specs(film_count)
+    film_specs_32 = top_lcd.selected_films(films_for_32x26) if films_for_32x26 else []
+    first_glyph = top_lcd.FIRST_GLYPH if film_specs_32 else FIRST_CLASSIC_GLYPH
+    last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
+    slot_count = last_glyph - first_glyph + 1
+
+    # 1. 构建 SEG0_TAIL_CAVE（描述符表 + 可选 32×26 胶片位图）
+    seg0_tail = bytearray(slot_count * 8)
+    desc_bytes = bytearray(slot_count * 8)
+
+    def alloc_seg0_tail(data: bytes) -> int:
+        pad = (-len(seg0_tail)) & 3
+        if pad:
+            seg0_tail.extend(b"\x00" * pad)
+        va = SEG0_TAIL_START + len(seg0_tail)
+        seg0_tail.extend(data)
+        if SEG0_TAIL_START + len(seg0_tail) > SEG0_TAIL_END:
+            raise ValueError(f"SEG0_TAIL_CAVE 溢出: {SEG0_TAIL_START + len(seg0_tail):#x} > {SEG0_TAIL_END:#x}")
+        return va
+
+    film_meta_32 = {}
+    for idx, (key, _ui, _mode) in enumerate(film_specs_32):
+        gid = top_lcd.FIRST_GLYPH + idx
+        ptr = alloc_seg0_tail(top_lcd.film_bitmap(key))
+        struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 32, 26, 0, ptr)
+        film_meta_32[key] = {"glyph_id": hex(gid), "bitmap_va": hex(ptr)}
+
+    # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
+    mode_to_slot = bytearray([0xFF] * 25)
+    ptr_table_size = len(specs) * 4
+    compressed_blob = bytearray(ptr_table_size)
+    vintage_meta = {}
+
+    for slot_idx, (_orig_slot, mode_id, key, big_code, sub_title, _tag, _style, _in20) in enumerate(specs):
+        gid = FIRST_CLASSIC_GLYPH + slot_idx
+        struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 128, 128, 0, S2_DECOMP_BUF_VA)
+        mode_to_slot[mode_id] = slot_idx
+
+        raw_bmp = assets.render_vintage_film_bitmap(mode_id)
+        comp = fb_lz.lz_compress(raw_bmp)
+        # 往返强校验，确保任意一张的压缩流在运行时都 100% 比特级可还原
+        dec, end_i = fb_lz.lz_decompress(comp, 0)
+        if dec != raw_bmp or end_i != len(comp):
+            raise ValueError(f"S2 胶片 {key} (MODE {mode_id}) LZ77 往返校验失败")
+        stream_va = entry2_pack_va + len(compressed_blob)
+        struct.pack_into("<I", compressed_blob, slot_idx * 4, stream_va)
+        compressed_blob.extend(comp)
+        vintage_meta[key] = {
+            "slot_idx": slot_idx,
+            "mode_id": mode_id,
+            "glyph_id": hex(gid),
+            "code": big_code,
+            "subtitle": sub_title,
+            "raw_sha256": hashlib.sha256(raw_bmp).hexdigest(),
+            "lz_va": hex(stream_va),
+            "lz_bytes": len(comp),
+        }
+
+    # 4 字节对齐压缩包尾
+    pad = (-len(compressed_blob)) & 3
+    if pad:
+        compressed_blob.extend(b"\x00" * pad)
+
+    seg0_tail[: len(desc_bytes)] = desc_bytes
+
+    # 3. 84 B 基准模板（128×128 @ (0, 0)，放入 SEG2_TAIL_START）
+    native_tpl = bytes(buf[NATIVE_TEMPLATE : NATIVE_TEMPLATE + TEMPLATE_SIZE])
+    if (
+        struct.unpack_from("<I", native_tpl, 4)[0] != 0x9F
+        or struct.unpack_from("<I", native_tpl, 12)[0] != 0x12
+        or struct.unpack_from("<2H", native_tpl, 24) != (32, 26)
+    ):
+        raise ValueError("原厂肩屏模板 0x02D37A24 格式校验失败")
+    base_tpl = bytearray(native_tpl)
+    struct.pack_into("<I", base_tpl, 0x04, FIRST_CLASSIC_GLYPH)
+    struct.pack_into("<2H", base_tpl, 0x14, 0, 0)
+    struct.pack_into("<2H", base_tpl, 0x18, 128, 128)
+
+    # 4. seg0 代码洞 204 B 三处查找适配器（仅位图读取点调用消费者解压）
+    lookup_code, lookup_patches = _build_lookup_stubs(
+        seg0_code_va, first_glyph, last_glyph, SEG0_TAIL_START,
+        bitmap_prepare_va=bitmap_prepare_va,
+    )
+
+    # 25 B 查表补齐至 28 B (4 字节对齐)
+    mode_map_blob = bytes(mode_to_slot) + b"\xFF\xFF\xFF"
+
+    return {
+        "lookup_code": lookup_code,
+        "lookup_patches": lookup_patches,
+        "seg0_tail_va": SEG0_TAIL_START,
+        "seg0_tail_blob": bytes(seg0_tail),
+        "seg2_tail_va": S2_BASE_TPL_VA,
+        "seg2_tail_blob": bytes(base_tpl),
+        "entry2_pack_blob": bytes(compressed_blob),
+        "mode_map_blob": mode_map_blob,
+        "meta": {
+            "stage": "S2-vintage-mvp",
+            "mode": "vintage" if dynamic_toggle else "vintage-always",
+            "dynamic_toggle_by_film_slot": dynamic_toggle,
+            "film_count": film_count,
+            "descriptor_va": hex(SEG0_TAIL_START),
+            "first_glyph": hex(first_glyph),
+            "last_glyph": hex(last_glyph),
+            "decomp_buf_va": hex(S2_DECOMP_BUF_VA),
+            "last_tag_va": hex(S2_LAST_TAG_VA),
+            "base_tpl_va": hex(S2_BASE_TPL_VA),
+            "entry2_pack_va": hex(entry2_pack_va),
+            "entry2_pack_bytes": len(compressed_blob),
+            "lookup_code_va": hex(seg0_code_va),
+            "lookup_code_bytes": len(lookup_code),
+            "seg0_tail_bytes": len(seg0_tail),
+            "vintage_films": vintage_meta,
+            "merged_32x26_films": film_meta_32,
+        },
+    }
+
+
+def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int) -> bytes:
+    """仅由 DotLCD 位图消费点调用，按 glyph_id 更新单一 2 KiB 缓存。"""
+    words: list[int] = []
+    labels: dict[str, int] = {}
+    fixups: list[tuple[int, str, int]] = []
+    emit = words.append
+
+    def mark(name: str) -> None:
+        labels[name] = stub_va + len(words) * 4
+
+    def branch(target: str, cond: int = 14) -> None:
+        fixups.append((len(words), target, cond))
+        emit(0)
+
+    def load_u32(reg: int, val: int) -> None:
+        emit(arm.enc_movw(reg, val & 0xFFFF))
+        if val > 0xFFFF:
+            emit(arm.enc_movt(reg, val >> 16))
+
+    emit(0xE92D41F0)                      # push {r4, r5, r6, r7, r8, lr}
+    emit(arm.enc_movw(2, FIRST_CLASSIC_GLYPH))
+    emit(0xE0504002)                      # subs r4, r0, r2 ; slot_idx
+    branch("done", cond=3)              # 组合包 32×26 字模无需解压
+    load_u32(5, S2_LAST_TAG_VA)
+    emit(0xE5956000)                      # ldr r6, [r5]
+    emit(arm.enc_add_imm8(7, 4, 1))
+    emit(0xE1560007)                      # cmp r6, r7
+    branch("done", cond=0)
+    load_u32(6, ptr_table_va)
+    emit(0xE7960104)                      # ldr r0, [r6, r4, lsl #2]
+    load_u32(1, S2_DECOMP_BUF_VA)
+
+    mark("lz_loop")
+    emit(0xE4D02001)                      # ldrb r2, [r0], #1
+    emit(arm.enc_cmp_imm8(2, 0))
+    branch("lz_done", cond=0)
+    emit(0xE3120080)                      # tst r2, #0x80
+    branch("lz_match", cond=1)
+    mark("lz_lit")
+    emit(0xE4D03001)                      # ldrb r3, [r0], #1
+    emit(0xE4C13001)                      # strb r3, [r1], #1
+    emit(0xE2522001)                      # subs r2, r2, #1
+    branch("lz_lit", cond=1)
+    branch("lz_loop")
+    mark("lz_match")
+    emit(0xE4D03001)
+    emit(0xE202207F)
+    emit(0xE1A02202)
+    emit(0xE1822223)
+    emit(0xE203300F)
+    emit(0xE2833003)
+    emit(0xE0416002)
+    mark("lz_mloop")
+    emit(0xE4D68001)
+    emit(0xE4C18001)
+    emit(0xE2533001)
+    branch("lz_mloop", cond=1)
+    branch("lz_loop")
+    mark("lz_done")
+    emit(0xE5857000)                      # str r7, [r5]
+    emit(0xF57FF04F)                      # dsb sy
+    mark("done")
+    emit(0xE8BD81F0)
+    for idx, target, cond in fixups:
+        words[idx] = arm.enc_b(stub_va + idx * 4, labels[target], cond=cond)
+    return struct.pack(f"<{len(words)}I", *words)
+
+
+def build_s2_dispatch_hook(
+    stub_va: int,
+    mode_map_va: int,
+    *,
+    dynamic_toggle: bool = True,
+) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+    """构建 S2 复古胶卷调度 + 动态开关 + 栈模板入队汇编桩；生产者不写位图。"""
+    words: list[int] = []
+    labels: dict[str, int] = {}
+    fixups: list[tuple[int, str | int, int, bool]] = []
+    emit = words.append
+
+    def mark(name: str) -> None:
+        labels[name] = stub_va + len(words) * 4
+
+    def branch(target: str | int, cond: int = 14, *, link: bool = False) -> None:
+        fixups.append((len(words), target, cond, link))
+        emit(0)
+
+    def load_u32(reg: int, val: int) -> None:
+        emit(arm.enc_movw(reg, val & 0xFFFF))
+        if val > 0xFFFF:
+            emit(arm.enc_movt(reg, val >> 16))
+
+    mark("entry")
+    # --- 快速守卫：仅使用 r3/ip，未命中时保证 r0/r1/r2 原封不动尾调用 0x029CD994 ---
+    # 1. ui_state == 0
+    load_u32(3, 0x02598054)
+    emit(0xE5D33062)                      # ldrb r3, [r3, #0x62]
+    emit(arm.enc_cmp_imm8(3, 0))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=1)  # bne  native
+
+    # 2. 拍摄上下文非空且处于 P/S/A/M (0x21..0x24)
+    load_u32(3, 0x012F170C)
+    emit(0xE5933000)                      # ldr  r3, [r3]
+    emit(arm.enc_cmp_imm8(3, 0))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=0)  # beq  native
+    emit(0xE5D3C000)                      # ldrb ip, [r3]
+    emit(arm.enc_sub_imm8(12, 12, 0x21))
+    emit(arm.enc_cmp_imm8(12, 3))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
+
+    # 3. 实时胶片 MODE 查表映射至 slot_idx (0..N-1)，未知/越界/20档屏蔽项均为 0xFF
+    emit(0xE5D3C06F)                      # ldrb ip, [r3, #0x6F]   ; live MODE
+    emit(arm.enc_cmp_imm8(12, 24))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
+    load_u32(3, mode_map_va)
+    emit(0xE7D3C00C)                      # ldrb ip, [r3, ip]      ; slot_idx
+    emit(arm.enc_cmp_imm8(12, 0xFF))
+    branch(NATIVE_PHOTO_DRAW_VA, cond=0)  # beq  native
+
+    # --- 命中受支持胶片：保存 r4..r8, lr（6 字 = 24 B，保持 8 B 栈对齐）---
+    emit(0xE92D41F0)                      # push {r4, r5, r6, r7, r8, lr}
+    emit(0xE1A0400C)                      # mov  r4, ip            ; r4 = slot_idx
+
+    if dynamic_toggle:
+        # 4. 动态开关：检查原厂副显示屏设置底部 4 槽 (5..8) 是否任一开启了「胶片模拟 (0x14)」
+        emit(arm.enc_mov_imm(5, 5))       # mov  r5, #5
+        mark("slot_loop")
+        emit(0xE1A00005)                  # mov  r0, r5
+        branch(NATIVE_SLOT_GETTER_VA, link=True)  # bl 0x026B2AE0(slot) -> (r0, r1)
+        emit(arm.enc_cmp_imm8(1, 0))      # cmp  r1, #0
+        emit(0x03500014)                  # cmpeq r0, #0x14
+        branch("render_vintage", cond=0)  # beq  render_vintage
+        emit(arm.enc_add_imm8(5, 5, 1))   # add  r5, r5, #1
+        emit(arm.enc_cmp_imm8(5, 8))      # cmp  r5, #8
+        branch("slot_loop", cond=9)       # bls  slot_loop
+        # 用户已关闭副屏「胶片模拟」-> 恢复现场并重置 r0=r1=r2=0 尾调用原厂专业肩屏！
+        emit(0xE8BD41F0)                  # pop  {r4, r5, r6, r7, r8, lr}
+        emit(arm.enc_mov_imm(0, 0))
+        emit(arm.enc_mov_imm(1, 0))
+        emit(arm.enc_mov_imm(2, 0))
+        branch(NATIVE_PHOTO_DRAW_VA)      # b    0x029CD994
+
+    # 拷贝 84 B 基准模板至栈，仅提交唯一 glyph_id，缓存由 DotLCD 消费者独占。
+    mark("render_vintage")
+    emit(arm.enc_sub_imm8(13, 13, 88))    # sub  sp, sp, #88 (8 B 对齐)
+    emit(0xE1A0000D)                      # mov  r0, sp
+    load_u32(1, S2_BASE_TPL_VA)
+    emit(arm.enc_mov_imm(2, TEMPLATE_SIZE))
+    branch(NATIVE_MEMCPY_VA, link=True)   # bl   memcpy(sp, S2_BASE_TPL_VA, 84)
+    emit(arm.enc_movw(3, FIRST_CLASSIC_GLYPH))
+    emit(0xE0833004)                      # add  r3, r3, r4         ; glyph_id = 0x1E5 + slot_idx
+    emit(0xE58D3004)                      # str  r3, [sp, #4]
+    emit(0xE1A0000D)                      # mov  r0, sp
+    branch(NATIVE_ENQUEUE_VA, link=True)  # bl   0x0265AFFC(sp)
+    emit(arm.enc_add_imm8(13, 13, 88))    # add  sp, sp, #88
+    emit(0xE8BD81F0)                      # pop  {r4, r5, r6, r7, r8, pc}
+
+    for idx, target, cond, link in fixups:
+        dst = labels[target] if isinstance(target, str) else target
+        words[idx] = arm.enc_b(stub_va + idx * 4, dst, cond=cond, link=link)
+
+    return struct.pack(f"<{len(words)}I", *words), [
+        (DISPATCH_CALL_VA, DISPATCH_ORIG_WORD, arm.enc_b(DISPATCH_CALL_VA, labels["entry"], link=True),
+         "Classic DotLCD S2 vintage dispatch hook")
+    ]

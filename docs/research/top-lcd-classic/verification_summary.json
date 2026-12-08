@@ -1,0 +1,33 @@
+{
+  "checks_passed": true,
+  "mode": "diag",
+  "film_count": 4,
+  "image_sha256": "e1bd278adccbbacf45d2d351df54bbd13e22ecf90b356e5567995018b58e7120",
+  "baseline_sha256": "05a2358e7d27e0429997bfb7e5ae4718079c8b64c8c1ea7007e8899e4aa87b11",
+  "entry2_end_va": "0x78a228",
+  "counts": {
+    "stock_glyph_table_intact": 1,
+    "entry2_safe_line": 1,
+    "fastboot_stage_b_lz_clean": 1,
+    "non_diag_fallback": 1008,
+    "s1_diag_dispatch": 16,
+    "s1_queue_commit_msgs": 4,
+    "s1_pixel_exact": 4,
+    "s1_spi_pack_and_invert": 4,
+    "video_untouched": 10,
+    "ui_state_untouched": 40,
+    "non_psam_untouched": 50,
+    "null_ctx_safe": 10,
+    "early_seg0_stock_pixels": 958,
+    "lookup_reg_cpsr_preserve": 60,
+    "mutation_rejected": 5
+  },
+  "mutations_rejected": {
+    "zero_128x128_bitmap": true,
+    "rollback_height_bound": true,
+    "corrupt_128_width": true,
+    "clobber_r2_on_fallback": true,
+    "dirty_fastboot_stage_b_cave": true
+  },
+  "failures": []
+}

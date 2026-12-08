@@ -1,0 +1,1388 @@
+{
+  "verified_on": "2026-12-09",
+  "checks_passed": true,
+  "total_checks": 11393,
+  "total_mutations_rejected": 29,
+  "cases": {
+    "s2_vintage_full": {
+      "checks_passed": true,
+      "mode": "vintage",
+      "film_count": 22,
+      "image_sha256": "fbd6bf2105b6b2f89f0319c31830830bfd4176c816e40d243bdbbc0a7a7a11fe",
+      "baseline_sha256": "05a2358e7d27e0429997bfb7e5ae4718079c8b64c8c1ea7007e8899e4aa87b11",
+      "entry2_end_va": "0x78c9fb",
+      "counts": {
+        "stock_glyph_table_intact": 1,
+        "entry2_safe_line": 1,
+        "fastboot_stage_b_lz_clean": 1,
+        "s2_runtime_buf_zero_in_image": 1,
+        "s2_vintage_dispatch": 88,
+        "s2_queue_commit_msgs": 22,
+        "s2_arm_lz77_exact": 22,
+        "s2_pixel_exact": 22,
+        "s2_spi_pack_and_invert": 22,
+        "s2_unknown_mode_fallback": 936,
+        "s2_all_films_distinct": 1,
+        "s2_ra_distinct_from_acros_filter": 3,
+        "s2_dynamic_toggle_off": 44,
+        "s2_dynamic_toggle_each_slot": 4,
+        "s2_delayed_consumer_pixels": 2,
+        "s2_producer_preserves_active_bitmap": 1,
+        "s2_cache_frame1_render": 1,
+        "s2_cache_frame2_skip_decomp_and_commit": 1,
+        "s2_cache_frame3_switch_film": 1,
+        "s2_cache_frame4_toggle_back_native": 1,
+        "video_untouched": 10,
+        "ui_state_untouched": 40,
+        "non_psam_untouched": 50,
+        "null_ctx_safe": 10,
+        "early_seg0_stock_pixels": 958,
+        "lookup_reg_cpsr_preserve": 60,
+        "mutation_rejected": 6
+      },
+      "mutations_rejected": {
+        "corrupt_lz_stream": true,
+        "alias_ra_to_acros_r": true,
+        "rollback_height_bound": true,
+        "corrupt_128_width": true,
+        "clobber_r2_on_fallback": true,
+        "dirty_fastboot_stage_b_cave": true
+      },
+      "failures": []
+    },
+    "s2_combo_full": {
+      "checks_passed": true,
+      "mode": "vintage",
+      "film_count": 22,
+      "image_sha256": "63554ff50d640a54eaf82f5d1ebca22d08322a0521d6a4f7825c5e4466e8be8a",
+      "baseline_sha256": "1b1175d96bd31d465064eaf9120099379d2063bbecf2cb4bd2817cda80494d21",
+      "entry2_end_va": "0x78cbf3",
+      "counts": {
+        "stock_glyph_table_intact": 1,
+        "entry2_safe_line": 1,
+        "fastboot_stage_b_lz_clean": 1,
+        "s2_runtime_buf_zero_in_image": 1,
+        "s2_vintage_dispatch": 88,
+        "s2_queue_commit_msgs": 22,
+        "s2_arm_lz77_exact": 22,
+        "s2_pixel_exact": 22,
+        "s2_spi_pack_and_invert": 22,
+        "s2_unknown_mode_fallback": 936,
+        "s2_all_films_distinct": 1,
+        "s2_ra_distinct_from_acros_filter": 3,
+        "s2_dynamic_toggle_off": 44,
+        "s2_dynamic_toggle_each_slot": 4,
+        "s2_delayed_consumer_pixels": 2,
+        "s2_producer_preserves_active_bitmap": 1,
+        "s2_cache_frame1_render": 1,
+        "s2_cache_frame2_skip_decomp_and_commit": 1,
+        "s2_cache_frame3_switch_film": 1,
+        "s2_cache_frame4_toggle_back_native": 1,
+        "video_untouched": 10,
+        "ui_state_untouched": 40,
+        "non_psam_untouched": 50,
+        "null_ctx_safe": 10,
+        "early_seg0_stock_pixels": 958,
+        "lookup_reg_cpsr_preserve": 60,
+        "mutation_rejected": 6
+      },
+      "mutations_rejected": {
+        "corrupt_lz_stream": true,
+        "alias_ra_to_acros_r": true,
+        "rollback_height_bound": true,
+        "corrupt_128_width": true,
+        "clobber_r2_on_fallback": true,
+        "dirty_fastboot_stage_b_cave": true
+      },
+      "failures": []
+    },
+    "s2_vintage_20": {
+      "checks_passed": true,
+      "mode": "vintage",
+      "film_count": 20,
+      "image_sha256": "50ca3fc19b3ee11a22b00f486752ecf700cb89aeca68b1067e64c9e3d65855d9",
+      "baseline_sha256": "e96e111674d447af0ab0812f988574122401c9ac13fabaedc37ba738e334ee12",
+      "entry2_end_va": "0x788bc2",
+      "counts": {
+        "stock_glyph_table_intact": 1,
+        "entry2_safe_line": 1,
+        "fastboot_stage_b_lz_clean": 1,
+        "s2_runtime_buf_zero_in_image": 1,
+        "s2_vintage_dispatch": 80,
+        "s2_queue_commit_msgs": 20,
+        "s2_arm_lz77_exact": 20,
+        "s2_pixel_exact": 20,
+        "s2_spi_pack_and_invert": 20,
+        "s2_unknown_mode_fallback": 944,
+        "s2_all_films_distinct": 1,
+        "s2_ra_distinct_from_acros_filter": 3,
+        "s2_20film_boundary_fallback": 2,
+        "s2_dynamic_toggle_off": 40,
+        "s2_dynamic_toggle_each_slot": 4,
+        "s2_delayed_consumer_pixels": 2,
+        "s2_producer_preserves_active_bitmap": 1,
+        "s2_cache_frame1_render": 1,
+        "s2_cache_frame2_skip_decomp_and_commit": 1,
+        "s2_cache_frame3_switch_film": 1,
+        "s2_cache_frame4_toggle_back_native": 1,
+        "video_untouched": 10,
+        "ui_state_untouched": 40,
+        "non_psam_untouched": 50,
+        "null_ctx_safe": 10,
+        "early_seg0_stock_pixels": 958,
+        "lookup_reg_cpsr_preserve": 60,
+        "mutation_rejected": 6
+      },
+      "mutations_rejected": {
+        "corrupt_lz_stream": true,
+        "alias_ra_to_acros_r": true,
+        "rollback_height_bound": true,
+        "corrupt_128_width": true,
+        "clobber_r2_on_fallback": true,
+        "dirty_fastboot_stage_b_cave": true
+      },
+      "failures": []
+    },
+    "s2_always_22": {
+      "checks_passed": true,
+      "mode": "vintage-always",
+      "film_count": 22,
+      "image_sha256": "3b8066d0cc77b7a8e9ee93c4d898c4727012e89e7cac4f5be8e8612164706a3f",
+      "baseline_sha256": "05a2358e7d27e0429997bfb7e5ae4718079c8b64c8c1ea7007e8899e4aa87b11",
+      "entry2_end_va": "0x78c9fb",
+      "counts": {
+        "stock_glyph_table_intact": 1,
+        "entry2_safe_line": 1,
+        "fastboot_stage_b_lz_clean": 1,
+        "s2_runtime_buf_zero_in_image": 1,
+        "s2_vintage_dispatch": 88,
+        "s2_queue_commit_msgs": 22,
+        "s2_arm_lz77_exact": 22,
+        "s2_pixel_exact": 22,
+        "s2_spi_pack_and_invert": 22,
+        "s2_unknown_mode_fallback": 936,
+        "s2_all_films_distinct": 1,
+        "s2_ra_distinct_from_acros_filter": 3,
+        "s2_always_ignores_slots": 44,
+        "s2_delayed_consumer_pixels": 2,
+        "s2_producer_preserves_active_bitmap": 1,
+        "s2_cache_frame1_render": 1,
+        "s2_cache_frame2_skip_decomp_and_commit": 1,
+        "s2_cache_frame3_switch_film": 1,
+        "video_untouched": 10,
+        "ui_state_untouched": 40,
+        "non_psam_untouched": 50,
+        "null_ctx_safe": 10,
+        "early_seg0_stock_pixels": 958,
+        "lookup_reg_cpsr_preserve": 60,
+        "mutation_rejected": 6
+      },
+      "mutations_rejected": {
+        "corrupt_lz_stream": true,
+        "alias_ra_to_acros_r": true,
+        "rollback_height_bound": true,
+        "corrupt_128_width": true,
+        "clobber_r2_on_fallback": true,
+        "dirty_fastboot_stage_b_cave": true
+      },
+      "failures": []
+    },
+    "s1_diag": {
+      "checks_passed": true,
+      "mode": "diag",
+      "film_count": 4,
+      "image_sha256": "e1bd278adccbbacf45d2d351df54bbd13e22ecf90b356e5567995018b58e7120",
+      "baseline_sha256": "05a2358e7d27e0429997bfb7e5ae4718079c8b64c8c1ea7007e8899e4aa87b11",
+      "entry2_end_va": "0x78a228",
+      "counts": {
+        "stock_glyph_table_intact": 1,
+        "entry2_safe_line": 1,
+        "fastboot_stage_b_lz_clean": 1,
+        "non_diag_fallback": 1008,
+        "s1_diag_dispatch": 16,
+        "s1_queue_commit_msgs": 4,
+        "s1_pixel_exact": 4,
+        "s1_spi_pack_and_invert": 4,
+        "video_untouched": 10,
+        "ui_state_untouched": 40,
+        "non_psam_untouched": 50,
+        "null_ctx_safe": 10,
+        "early_seg0_stock_pixels": 958,
+        "lookup_reg_cpsr_preserve": 60,
+        "mutation_rejected": 5
+      },
+      "mutations_rejected": {
+        "zero_128x128_bitmap": true,
+        "rollback_height_bound": true,
+        "corrupt_128_width": true,
+        "clobber_r2_on_fallback": true,
+        "dirty_fastboot_stage_b_cave": true
+      },
+      "failures": []
+    }
+  },
+  "baseline": {
+    "classic_disabled_matches_v115_byte_for_byte": true,
+    "v115_sha256": "1b1175d96bd31d465064eaf9120099379d2063bbecf2cb4bd2817cda80494d21",
+    "plain_22_sha256": "05a2358e7d27e0429997bfb7e5ae4718079c8b64c8c1ea7007e8899e4aa87b11"
+  },
+  "builds": {
+    "s2_vintage_full": {
+      "directory": "xh1_classic_s2_vintage_verified_full",
+      "full_sha256": "fbd6bf2105b6b2f89f0319c31830830bfd4176c816e40d243bdbbc0a7a7a11fe",
+      "full_bytes": 51232768,
+      "classic": {
+        "stage": "S2-vintage-mvp",
+        "mode": "vintage",
+        "dynamic_toggle_by_film_slot": true,
+        "film_count": 22,
+        "descriptor_va": "0x10ec7b0",
+        "first_glyph": "0x1e5",
+        "last_glyph": "0x1fa",
+        "decomp_buf_va": "0x30db300",
+        "last_tag_va": "0x30db2fc",
+        "base_tpl_va": "0x30db280",
+        "entry2_pack_va": "0x78a228",
+        "entry2_pack_bytes": 10196,
+        "lookup_code_va": "0xe78b48",
+        "lookup_code_bytes": 204,
+        "seg0_tail_bytes": 176,
+        "vintage_films": {
+          "PROVIA": {
+            "slot_idx": 0,
+            "mode_id": 0,
+            "glyph_id": "0x1e5",
+            "code": "STD",
+            "subtitle": "PROVIA 100",
+            "raw_sha256": "008fbd151103c29911da8f5520d3f9af107fb61d52ea65cc03244b502ffd34f1",
+            "lz_va": "0x78a280",
+            "lz_bytes": 445
+          },
+          "ASTIA": {
+            "slot_idx": 1,
+            "mode_id": 1,
+            "glyph_id": "0x1e6",
+            "code": "ASTIA",
+            "subtitle": "SOFT COLOR",
+            "raw_sha256": "0932710a3861e972fe87227dc319cc346b42483f8cdab6928d58c95d3d30e02b",
+            "lz_va": "0x78a43d",
+            "lz_bytes": 418
+          },
+          "VELVIA": {
+            "slot_idx": 2,
+            "mode_id": 3,
+            "glyph_id": "0x1e7",
+            "code": "VELV",
+            "subtitle": "VIVID CHROME",
+            "raw_sha256": "c450d320cbd7bd05736fa3576d0127a95bc5a8ae1028f2a698d9c889fbd3c12c",
+            "lz_va": "0x78a5df",
+            "lz_bytes": 433
+          },
+          "SEPIA": {
+            "slot_idx": 3,
+            "mode_id": 5,
+            "glyph_id": "0x1e8",
+            "code": "SEPIA",
+            "subtitle": "WARM MONO",
+            "raw_sha256": "a4372c4bf5c7868e1668b714e01a3558a96187d53f749aaa9f95eb3d2f5ab2f6",
+            "lz_va": "0x78a790",
+            "lz_bytes": 433
+          },
+          "BW": {
+            "slot_idx": 4,
+            "mode_id": 7,
+            "glyph_id": "0x1e9",
+            "code": "B&W",
+            "subtitle": "MONOCHROME",
+            "raw_sha256": "3796519ff175d052b9987ea5dfbe1e3d9dc016b5835b67a6cbbc4963ac8aa67b",
+            "lz_va": "0x78a941",
+            "lz_bytes": 425
+          },
+          "BW_R": {
+            "slot_idx": 5,
+            "mode_id": 8,
+            "glyph_id": "0x1ea",
+            "code": "B+R",
+            "subtitle": "MONO RED FLT",
+            "raw_sha256": "7c82955b3cfdab57762db2c14850aec435b9f8a4f7aad2970b05445cfe2dca94",
+            "lz_va": "0x78aaea",
+            "lz_bytes": 409
+          },
+          "BW_YE": {
+            "slot_idx": 6,
+            "mode_id": 9,
+            "glyph_id": "0x1eb",
+            "code": "B+Ye",
+            "subtitle": "MONO YEL FLT",
+            "raw_sha256": "fceb002546e9e060a3c10411da251b1ac09cc85fd4435ac1c9c6c0169e4d6d57",
+            "lz_va": "0x78ac83",
+            "lz_bytes": 422
+          },
+          "BW_G": {
+            "slot_idx": 7,
+            "mode_id": 10,
+            "glyph_id": "0x1ec",
+            "code": "B+G",
+            "subtitle": "MONO GRN FLT",
+            "raw_sha256": "c3c0f7893989543a0d5553d7444af4d6564009dd76dc597b158da18b7ef8705b",
+            "lz_va": "0x78ae29",
+            "lz_bytes": 412
+          },
+          "PNS": {
+            "slot_idx": 8,
+            "mode_id": 11,
+            "glyph_id": "0x1ed",
+            "code": "NS",
+            "subtitle": "PRO NEG STD",
+            "raw_sha256": "9dba8af09e370cf93483cc9db7748a94fce3a039a0212908d9ca8d87bf35d563",
+            "lz_va": "0x78afc5",
+            "lz_bytes": 418
+          },
+          "PNH": {
+            "slot_idx": 9,
+            "mode_id": 12,
+            "glyph_id": "0x1ee",
+            "code": "NH",
+            "subtitle": "PRO NEG HI",
+            "raw_sha256": "5ebb6aaab468714dee46a0c870472c6b16d6d23753077d239b7f9ae3daa27a3f",
+            "lz_va": "0x78b167",
+            "lz_bytes": 404
+          },
+          "CC": {
+            "slot_idx": 10,
+            "mode_id": 13,
+            "glyph_id": "0x1ef",
+            "code": "CC",
+            "subtitle": "CLASSIC CHRM",
+            "raw_sha256": "cdf149fff953780a836d3d216f5aa21a960c50674ddb2643116d8124e2f5d9a2",
+            "lz_va": "0x78b2fb",
+            "lz_bytes": 380
+          },
+          "ACROS": {
+            "slot_idx": 11,
+            "mode_id": 14,
+            "glyph_id": "0x1f0",
+            "code": "ACROS",
+            "subtitle": "FINE B&W 100",
+            "raw_sha256": "1cc40acfdff116498cadb488aae272c9e6e57d861b6c0457a6f82cd8f2a777cf",
+            "lz_va": "0x78b477",
+            "lz_bytes": 557
+          },
+          "ACROS_R": {
+            "slot_idx": 12,
+            "mode_id": 15,
+            "glyph_id": "0x1f1",
+            "code": "A+R",
+            "subtitle": "ACROS RED",
+            "raw_sha256": "612dbfb6b3493781fb1473993a0366ae82b0ea4f80181bfb59862dcb2500d848",
+            "lz_va": "0x78b6a4",
+            "lz_bytes": 543
+          },
+          "ACROS_Y": {
+            "slot_idx": 13,
+            "mode_id": 16,
+            "glyph_id": "0x1f2",
+            "code": "A+Ye",
+            "subtitle": "ACROS YELLOW",
+            "raw_sha256": "0398255f4d99087cdea7a766125f98d43938915d9fb4745722bcfd160fbe3881",
+            "lz_va": "0x78b8c3",
+            "lz_bytes": 567
+          },
+          "ACROS_G": {
+            "slot_idx": 14,
+            "mode_id": 17,
+            "glyph_id": "0x1f3",
+            "code": "A+G",
+            "subtitle": "ACROS GREEN",
+            "raw_sha256": "b57786931ab1303eb1a3715163e6ebb9b51bd55ed4d15d14401d14d7c671c8b4",
+            "lz_va": "0x78bafa",
+            "lz_bytes": 536
+          },
+          "ETERNA": {
+            "slot_idx": 15,
+            "mode_id": 18,
+            "glyph_id": "0x1f4",
+            "code": "ETR",
+            "subtitle": "CINEMA 250D",
+            "raw_sha256": "acd5aef6bc856fc59d9cc8aaa201a948e3049cfa47a6e6b771348cddacb0ffb7",
+            "lz_va": "0x78bd12",
+            "lz_bytes": 549
+          },
+          "NC": {
+            "slot_idx": 16,
+            "mode_id": 19,
+            "glyph_id": "0x1f5",
+            "code": "NC",
+            "subtitle": "CLASSIC NEG",
+            "raw_sha256": "de883277558d25bb68527c7044f50a6afcb580a15065d3b895453322c3f22e96",
+            "lz_va": "0x78bf37",
+            "lz_bytes": 453
+          },
+          "EB": {
+            "slot_idx": 17,
+            "mode_id": 20,
+            "glyph_id": "0x1f6",
+            "code": "EB",
+            "subtitle": "BLEACH BYPASS",
+            "raw_sha256": "178d79664c1e82240d08254bd57479459d668d501c71e7cd8cf8523a651dd810",
+            "lz_va": "0x78c0fc",
+            "lz_bytes": 477
+          },
+          "NN": {
+            "slot_idx": 18,
+            "mode_id": 21,
+            "glyph_id": "0x1f7",
+            "code": "NN",
+            "subtitle": "NOSTALGIC NEG",
+            "raw_sha256": "5636433cc472c91fd2a7b4eab898c287ffd8f8b31865545c321b24b9934e2cf1",
+            "lz_va": "0x78c2d9",
+            "lz_bytes": 428
+          },
+          "RA": {
+            "slot_idx": 19,
+            "mode_id": 22,
+            "glyph_id": "0x1f8",
+            "code": "RA",
+            "subtitle": "REALA ACE",
+            "raw_sha256": "48afe8bf200c7708ee6f9c51a9c44d65e99eb277b4730d1511f1dd74616094c8",
+            "lz_va": "0x78c485",
+            "lz_bytes": 482
+          },
+          "FC": {
+            "slot_idx": 20,
+            "mode_id": 23,
+            "glyph_id": "0x1f9",
+            "code": "FC",
+            "subtitle": "COLOR NEG 100",
+            "raw_sha256": "7902ace7225c276a8e8af4fc2dc33a4b4afddbee7e7f569bbdd30f880e35250f",
+            "lz_va": "0x78c667",
+            "lz_bytes": 416
+          },
+          "P4": {
+            "slot_idx": 21,
+            "mode_id": 24,
+            "glyph_id": "0x1fa",
+            "code": "P400",
+            "subtitle": "PORTRAIT 400",
+            "raw_sha256": "bbc0ef7bc552fb28b94e81ec1e38a42f0b0f734e0ec272fb012a6914529169fa",
+            "lz_va": "0x78c807",
+            "lz_bytes": 501
+          }
+        },
+        "merged_32x26_films": {},
+        "mode_map_va": "0x1baadb0",
+        "dispatch_hook_va": "0x156d95c",
+        "dispatch_hook_bytes": 204,
+        "bitmap_prepare_va": "0x156d8bc",
+        "bitmap_prepare_bytes": 160
+      },
+      "entry2_free_bytes": 13764,
+      "seg1_head_free_bytes": 1464
+    },
+    "s2_combo_full": {
+      "directory": "xh1_classic_s2_combo_verified_full",
+      "full_sha256": "63554ff50d640a54eaf82f5d1ebca22d08322a0521d6a4f7825c5e4466e8be8a",
+      "full_bytes": 51232768,
+      "classic": {
+        "stage": "S2-vintage-mvp",
+        "mode": "vintage",
+        "dynamic_toggle_by_film_slot": true,
+        "film_count": 22,
+        "descriptor_va": "0x10ec7b0",
+        "first_glyph": "0x1df",
+        "last_glyph": "0x1fa",
+        "decomp_buf_va": "0x30db300",
+        "last_tag_va": "0x30db2fc",
+        "base_tpl_va": "0x30db280",
+        "entry2_pack_va": "0x78a420",
+        "entry2_pack_bytes": 10196,
+        "lookup_code_va": "0xe78b48",
+        "lookup_code_bytes": 204,
+        "seg0_tail_bytes": 848,
+        "vintage_films": {
+          "PROVIA": {
+            "slot_idx": 0,
+            "mode_id": 0,
+            "glyph_id": "0x1e5",
+            "code": "STD",
+            "subtitle": "PROVIA 100",
+            "raw_sha256": "008fbd151103c29911da8f5520d3f9af107fb61d52ea65cc03244b502ffd34f1",
+            "lz_va": "0x78a478",
+            "lz_bytes": 445
+          },
+          "ASTIA": {
+            "slot_idx": 1,
+            "mode_id": 1,
+            "glyph_id": "0x1e6",
+            "code": "ASTIA",
+            "subtitle": "SOFT COLOR",
+            "raw_sha256": "0932710a3861e972fe87227dc319cc346b42483f8cdab6928d58c95d3d30e02b",
+            "lz_va": "0x78a635",
+            "lz_bytes": 418
+          },
+          "VELVIA": {
+            "slot_idx": 2,
+            "mode_id": 3,
+            "glyph_id": "0x1e7",
+            "code": "VELV",
+            "subtitle": "VIVID CHROME",
+            "raw_sha256": "c450d320cbd7bd05736fa3576d0127a95bc5a8ae1028f2a698d9c889fbd3c12c",
+            "lz_va": "0x78a7d7",
+            "lz_bytes": 433
+          },
+          "SEPIA": {
+            "slot_idx": 3,
+            "mode_id": 5,
+            "glyph_id": "0x1e8",
+            "code": "SEPIA",
+            "subtitle": "WARM MONO",
+            "raw_sha256": "a4372c4bf5c7868e1668b714e01a3558a96187d53f749aaa9f95eb3d2f5ab2f6",
+            "lz_va": "0x78a988",
+            "lz_bytes": 433
+          },
+          "BW": {
+            "slot_idx": 4,
+            "mode_id": 7,
+            "glyph_id": "0x1e9",
+            "code": "B&W",
+            "subtitle": "MONOCHROME",
+            "raw_sha256": "3796519ff175d052b9987ea5dfbe1e3d9dc016b5835b67a6cbbc4963ac8aa67b",
+            "lz_va": "0x78ab39",
+            "lz_bytes": 425
+          },
+          "BW_R": {
+            "slot_idx": 5,
+            "mode_id": 8,
+            "glyph_id": "0x1ea",
+            "code": "B+R",
+            "subtitle": "MONO RED FLT",
+            "raw_sha256": "7c82955b3cfdab57762db2c14850aec435b9f8a4f7aad2970b05445cfe2dca94",
+            "lz_va": "0x78ace2",
+            "lz_bytes": 409
+          },
+          "BW_YE": {
+            "slot_idx": 6,
+            "mode_id": 9,
+            "glyph_id": "0x1eb",
+            "code": "B+Ye",
+            "subtitle": "MONO YEL FLT",
+            "raw_sha256": "fceb002546e9e060a3c10411da251b1ac09cc85fd4435ac1c9c6c0169e4d6d57",
+            "lz_va": "0x78ae7b",
+            "lz_bytes": 422
+          },
+          "BW_G": {
+            "slot_idx": 7,
+            "mode_id": 10,
+            "glyph_id": "0x1ec",
+            "code": "B+G",
+            "subtitle": "MONO GRN FLT",
+            "raw_sha256": "c3c0f7893989543a0d5553d7444af4d6564009dd76dc597b158da18b7ef8705b",
+            "lz_va": "0x78b021",
+            "lz_bytes": 412
+          },
+          "PNS": {
+            "slot_idx": 8,
+            "mode_id": 11,
+            "glyph_id": "0x1ed",
+            "code": "NS",
+            "subtitle": "PRO NEG STD",
+            "raw_sha256": "9dba8af09e370cf93483cc9db7748a94fce3a039a0212908d9ca8d87bf35d563",
+            "lz_va": "0x78b1bd",
+            "lz_bytes": 418
+          },
+          "PNH": {
+            "slot_idx": 9,
+            "mode_id": 12,
+            "glyph_id": "0x1ee",
+            "code": "NH",
+            "subtitle": "PRO NEG HI",
+            "raw_sha256": "5ebb6aaab468714dee46a0c870472c6b16d6d23753077d239b7f9ae3daa27a3f",
+            "lz_va": "0x78b35f",
+            "lz_bytes": 404
+          },
+          "CC": {
+            "slot_idx": 10,
+            "mode_id": 13,
+            "glyph_id": "0x1ef",
+            "code": "CC",
+            "subtitle": "CLASSIC CHRM",
+            "raw_sha256": "cdf149fff953780a836d3d216f5aa21a960c50674ddb2643116d8124e2f5d9a2",
+            "lz_va": "0x78b4f3",
+            "lz_bytes": 380
+          },
+          "ACROS": {
+            "slot_idx": 11,
+            "mode_id": 14,
+            "glyph_id": "0x1f0",
+            "code": "ACROS",
+            "subtitle": "FINE B&W 100",
+            "raw_sha256": "1cc40acfdff116498cadb488aae272c9e6e57d861b6c0457a6f82cd8f2a777cf",
+            "lz_va": "0x78b66f",
+            "lz_bytes": 557
+          },
+          "ACROS_R": {
+            "slot_idx": 12,
+            "mode_id": 15,
+            "glyph_id": "0x1f1",
+            "code": "A+R",
+            "subtitle": "ACROS RED",
+            "raw_sha256": "612dbfb6b3493781fb1473993a0366ae82b0ea4f80181bfb59862dcb2500d848",
+            "lz_va": "0x78b89c",
+            "lz_bytes": 543
+          },
+          "ACROS_Y": {
+            "slot_idx": 13,
+            "mode_id": 16,
+            "glyph_id": "0x1f2",
+            "code": "A+Ye",
+            "subtitle": "ACROS YELLOW",
+            "raw_sha256": "0398255f4d99087cdea7a766125f98d43938915d9fb4745722bcfd160fbe3881",
+            "lz_va": "0x78babb",
+            "lz_bytes": 567
+          },
+          "ACROS_G": {
+            "slot_idx": 14,
+            "mode_id": 17,
+            "glyph_id": "0x1f3",
+            "code": "A+G",
+            "subtitle": "ACROS GREEN",
+            "raw_sha256": "b57786931ab1303eb1a3715163e6ebb9b51bd55ed4d15d14401d14d7c671c8b4",
+            "lz_va": "0x78bcf2",
+            "lz_bytes": 536
+          },
+          "ETERNA": {
+            "slot_idx": 15,
+            "mode_id": 18,
+            "glyph_id": "0x1f4",
+            "code": "ETR",
+            "subtitle": "CINEMA 250D",
+            "raw_sha256": "acd5aef6bc856fc59d9cc8aaa201a948e3049cfa47a6e6b771348cddacb0ffb7",
+            "lz_va": "0x78bf0a",
+            "lz_bytes": 549
+          },
+          "NC": {
+            "slot_idx": 16,
+            "mode_id": 19,
+            "glyph_id": "0x1f5",
+            "code": "NC",
+            "subtitle": "CLASSIC NEG",
+            "raw_sha256": "de883277558d25bb68527c7044f50a6afcb580a15065d3b895453322c3f22e96",
+            "lz_va": "0x78c12f",
+            "lz_bytes": 453
+          },
+          "EB": {
+            "slot_idx": 17,
+            "mode_id": 20,
+            "glyph_id": "0x1f6",
+            "code": "EB",
+            "subtitle": "BLEACH BYPASS",
+            "raw_sha256": "178d79664c1e82240d08254bd57479459d668d501c71e7cd8cf8523a651dd810",
+            "lz_va": "0x78c2f4",
+            "lz_bytes": 477
+          },
+          "NN": {
+            "slot_idx": 18,
+            "mode_id": 21,
+            "glyph_id": "0x1f7",
+            "code": "NN",
+            "subtitle": "NOSTALGIC NEG",
+            "raw_sha256": "5636433cc472c91fd2a7b4eab898c287ffd8f8b31865545c321b24b9934e2cf1",
+            "lz_va": "0x78c4d1",
+            "lz_bytes": 428
+          },
+          "RA": {
+            "slot_idx": 19,
+            "mode_id": 22,
+            "glyph_id": "0x1f8",
+            "code": "RA",
+            "subtitle": "REALA ACE",
+            "raw_sha256": "48afe8bf200c7708ee6f9c51a9c44d65e99eb277b4730d1511f1dd74616094c8",
+            "lz_va": "0x78c67d",
+            "lz_bytes": 482
+          },
+          "FC": {
+            "slot_idx": 20,
+            "mode_id": 23,
+            "glyph_id": "0x1f9",
+            "code": "FC",
+            "subtitle": "COLOR NEG 100",
+            "raw_sha256": "7902ace7225c276a8e8af4fc2dc33a4b4afddbee7e7f569bbdd30f880e35250f",
+            "lz_va": "0x78c85f",
+            "lz_bytes": 416
+          },
+          "P4": {
+            "slot_idx": 21,
+            "mode_id": 24,
+            "glyph_id": "0x1fa",
+            "code": "P400",
+            "subtitle": "PORTRAIT 400",
+            "raw_sha256": "bbc0ef7bc552fb28b94e81ec1e38a42f0b0f734e0ec272fb012a6914529169fa",
+            "lz_va": "0x78c9ff",
+            "lz_bytes": 501
+          }
+        },
+        "merged_32x26_films": {
+          "NC": {
+            "glyph_id": "0x1df",
+            "bitmap_va": "0x10ec890"
+          },
+          "EB": {
+            "glyph_id": "0x1e0",
+            "bitmap_va": "0x10ec8f8"
+          },
+          "NN": {
+            "glyph_id": "0x1e1",
+            "bitmap_va": "0x10ec960"
+          },
+          "RA": {
+            "glyph_id": "0x1e2",
+            "bitmap_va": "0x10ec9c8"
+          },
+          "FC": {
+            "glyph_id": "0x1e3",
+            "bitmap_va": "0x10eca30"
+          },
+          "P4": {
+            "glyph_id": "0x1e4",
+            "bitmap_va": "0x10eca98"
+          }
+        },
+        "mode_map_va": "0x1baadb0",
+        "dispatch_hook_va": "0x156d95c",
+        "dispatch_hook_bytes": 204,
+        "bitmap_prepare_va": "0x156d8bc",
+        "bitmap_prepare_bytes": 160
+      },
+      "entry2_free_bytes": 13260,
+      "seg1_head_free_bytes": 1076
+    },
+    "s2_always_22": {
+      "directory": "xh1_classic_s2_always_22_verified_full",
+      "full_sha256": "3b8066d0cc77b7a8e9ee93c4d898c4727012e89e7cac4f5be8e8612164706a3f",
+      "full_bytes": 51232768,
+      "classic": {
+        "stage": "S2-vintage-mvp",
+        "mode": "vintage-always",
+        "dynamic_toggle_by_film_slot": false,
+        "film_count": 22,
+        "descriptor_va": "0x10ec7b0",
+        "first_glyph": "0x1e5",
+        "last_glyph": "0x1fa",
+        "decomp_buf_va": "0x30db300",
+        "last_tag_va": "0x30db2fc",
+        "base_tpl_va": "0x30db280",
+        "entry2_pack_va": "0x78a228",
+        "entry2_pack_bytes": 10196,
+        "lookup_code_va": "0xe78b48",
+        "lookup_code_bytes": 204,
+        "seg0_tail_bytes": 176,
+        "vintage_films": {
+          "PROVIA": {
+            "slot_idx": 0,
+            "mode_id": 0,
+            "glyph_id": "0x1e5",
+            "code": "STD",
+            "subtitle": "PROVIA 100",
+            "raw_sha256": "008fbd151103c29911da8f5520d3f9af107fb61d52ea65cc03244b502ffd34f1",
+            "lz_va": "0x78a280",
+            "lz_bytes": 445
+          },
+          "ASTIA": {
+            "slot_idx": 1,
+            "mode_id": 1,
+            "glyph_id": "0x1e6",
+            "code": "ASTIA",
+            "subtitle": "SOFT COLOR",
+            "raw_sha256": "0932710a3861e972fe87227dc319cc346b42483f8cdab6928d58c95d3d30e02b",
+            "lz_va": "0x78a43d",
+            "lz_bytes": 418
+          },
+          "VELVIA": {
+            "slot_idx": 2,
+            "mode_id": 3,
+            "glyph_id": "0x1e7",
+            "code": "VELV",
+            "subtitle": "VIVID CHROME",
+            "raw_sha256": "c450d320cbd7bd05736fa3576d0127a95bc5a8ae1028f2a698d9c889fbd3c12c",
+            "lz_va": "0x78a5df",
+            "lz_bytes": 433
+          },
+          "SEPIA": {
+            "slot_idx": 3,
+            "mode_id": 5,
+            "glyph_id": "0x1e8",
+            "code": "SEPIA",
+            "subtitle": "WARM MONO",
+            "raw_sha256": "a4372c4bf5c7868e1668b714e01a3558a96187d53f749aaa9f95eb3d2f5ab2f6",
+            "lz_va": "0x78a790",
+            "lz_bytes": 433
+          },
+          "BW": {
+            "slot_idx": 4,
+            "mode_id": 7,
+            "glyph_id": "0x1e9",
+            "code": "B&W",
+            "subtitle": "MONOCHROME",
+            "raw_sha256": "3796519ff175d052b9987ea5dfbe1e3d9dc016b5835b67a6cbbc4963ac8aa67b",
+            "lz_va": "0x78a941",
+            "lz_bytes": 425
+          },
+          "BW_R": {
+            "slot_idx": 5,
+            "mode_id": 8,
+            "glyph_id": "0x1ea",
+            "code": "B+R",
+            "subtitle": "MONO RED FLT",
+            "raw_sha256": "7c82955b3cfdab57762db2c14850aec435b9f8a4f7aad2970b05445cfe2dca94",
+            "lz_va": "0x78aaea",
+            "lz_bytes": 409
+          },
+          "BW_YE": {
+            "slot_idx": 6,
+            "mode_id": 9,
+            "glyph_id": "0x1eb",
+            "code": "B+Ye",
+            "subtitle": "MONO YEL FLT",
+            "raw_sha256": "fceb002546e9e060a3c10411da251b1ac09cc85fd4435ac1c9c6c0169e4d6d57",
+            "lz_va": "0x78ac83",
+            "lz_bytes": 422
+          },
+          "BW_G": {
+            "slot_idx": 7,
+            "mode_id": 10,
+            "glyph_id": "0x1ec",
+            "code": "B+G",
+            "subtitle": "MONO GRN FLT",
+            "raw_sha256": "c3c0f7893989543a0d5553d7444af4d6564009dd76dc597b158da18b7ef8705b",
+            "lz_va": "0x78ae29",
+            "lz_bytes": 412
+          },
+          "PNS": {
+            "slot_idx": 8,
+            "mode_id": 11,
+            "glyph_id": "0x1ed",
+            "code": "NS",
+            "subtitle": "PRO NEG STD",
+            "raw_sha256": "9dba8af09e370cf93483cc9db7748a94fce3a039a0212908d9ca8d87bf35d563",
+            "lz_va": "0x78afc5",
+            "lz_bytes": 418
+          },
+          "PNH": {
+            "slot_idx": 9,
+            "mode_id": 12,
+            "glyph_id": "0x1ee",
+            "code": "NH",
+            "subtitle": "PRO NEG HI",
+            "raw_sha256": "5ebb6aaab468714dee46a0c870472c6b16d6d23753077d239b7f9ae3daa27a3f",
+            "lz_va": "0x78b167",
+            "lz_bytes": 404
+          },
+          "CC": {
+            "slot_idx": 10,
+            "mode_id": 13,
+            "glyph_id": "0x1ef",
+            "code": "CC",
+            "subtitle": "CLASSIC CHRM",
+            "raw_sha256": "cdf149fff953780a836d3d216f5aa21a960c50674ddb2643116d8124e2f5d9a2",
+            "lz_va": "0x78b2fb",
+            "lz_bytes": 380
+          },
+          "ACROS": {
+            "slot_idx": 11,
+            "mode_id": 14,
+            "glyph_id": "0x1f0",
+            "code": "ACROS",
+            "subtitle": "FINE B&W 100",
+            "raw_sha256": "1cc40acfdff116498cadb488aae272c9e6e57d861b6c0457a6f82cd8f2a777cf",
+            "lz_va": "0x78b477",
+            "lz_bytes": 557
+          },
+          "ACROS_R": {
+            "slot_idx": 12,
+            "mode_id": 15,
+            "glyph_id": "0x1f1",
+            "code": "A+R",
+            "subtitle": "ACROS RED",
+            "raw_sha256": "612dbfb6b3493781fb1473993a0366ae82b0ea4f80181bfb59862dcb2500d848",
+            "lz_va": "0x78b6a4",
+            "lz_bytes": 543
+          },
+          "ACROS_Y": {
+            "slot_idx": 13,
+            "mode_id": 16,
+            "glyph_id": "0x1f2",
+            "code": "A+Ye",
+            "subtitle": "ACROS YELLOW",
+            "raw_sha256": "0398255f4d99087cdea7a766125f98d43938915d9fb4745722bcfd160fbe3881",
+            "lz_va": "0x78b8c3",
+            "lz_bytes": 567
+          },
+          "ACROS_G": {
+            "slot_idx": 14,
+            "mode_id": 17,
+            "glyph_id": "0x1f3",
+            "code": "A+G",
+            "subtitle": "ACROS GREEN",
+            "raw_sha256": "b57786931ab1303eb1a3715163e6ebb9b51bd55ed4d15d14401d14d7c671c8b4",
+            "lz_va": "0x78bafa",
+            "lz_bytes": 536
+          },
+          "ETERNA": {
+            "slot_idx": 15,
+            "mode_id": 18,
+            "glyph_id": "0x1f4",
+            "code": "ETR",
+            "subtitle": "CINEMA 250D",
+            "raw_sha256": "acd5aef6bc856fc59d9cc8aaa201a948e3049cfa47a6e6b771348cddacb0ffb7",
+            "lz_va": "0x78bd12",
+            "lz_bytes": 549
+          },
+          "NC": {
+            "slot_idx": 16,
+            "mode_id": 19,
+            "glyph_id": "0x1f5",
+            "code": "NC",
+            "subtitle": "CLASSIC NEG",
+            "raw_sha256": "de883277558d25bb68527c7044f50a6afcb580a15065d3b895453322c3f22e96",
+            "lz_va": "0x78bf37",
+            "lz_bytes": 453
+          },
+          "EB": {
+            "slot_idx": 17,
+            "mode_id": 20,
+            "glyph_id": "0x1f6",
+            "code": "EB",
+            "subtitle": "BLEACH BYPASS",
+            "raw_sha256": "178d79664c1e82240d08254bd57479459d668d501c71e7cd8cf8523a651dd810",
+            "lz_va": "0x78c0fc",
+            "lz_bytes": 477
+          },
+          "NN": {
+            "slot_idx": 18,
+            "mode_id": 21,
+            "glyph_id": "0x1f7",
+            "code": "NN",
+            "subtitle": "NOSTALGIC NEG",
+            "raw_sha256": "5636433cc472c91fd2a7b4eab898c287ffd8f8b31865545c321b24b9934e2cf1",
+            "lz_va": "0x78c2d9",
+            "lz_bytes": 428
+          },
+          "RA": {
+            "slot_idx": 19,
+            "mode_id": 22,
+            "glyph_id": "0x1f8",
+            "code": "RA",
+            "subtitle": "REALA ACE",
+            "raw_sha256": "48afe8bf200c7708ee6f9c51a9c44d65e99eb277b4730d1511f1dd74616094c8",
+            "lz_va": "0x78c485",
+            "lz_bytes": 482
+          },
+          "FC": {
+            "slot_idx": 20,
+            "mode_id": 23,
+            "glyph_id": "0x1f9",
+            "code": "FC",
+            "subtitle": "COLOR NEG 100",
+            "raw_sha256": "7902ace7225c276a8e8af4fc2dc33a4b4afddbee7e7f569bbdd30f880e35250f",
+            "lz_va": "0x78c667",
+            "lz_bytes": 416
+          },
+          "P4": {
+            "slot_idx": 21,
+            "mode_id": 24,
+            "glyph_id": "0x1fa",
+            "code": "P400",
+            "subtitle": "PORTRAIT 400",
+            "raw_sha256": "bbc0ef7bc552fb28b94e81ec1e38a42f0b0f734e0ec272fb012a6914529169fa",
+            "lz_va": "0x78c807",
+            "lz_bytes": 501
+          }
+        },
+        "merged_32x26_films": {},
+        "mode_map_va": "0x1baadb0",
+        "dispatch_hook_va": "0x156d95c",
+        "dispatch_hook_bytes": 148,
+        "bitmap_prepare_va": "0x156d8bc",
+        "bitmap_prepare_bytes": 160
+      },
+      "entry2_free_bytes": 13764,
+      "seg1_head_free_bytes": 1520
+    },
+    "s2_vintage_20": {
+      "directory": "xh1_classic_s2_vintage_20_verified_full",
+      "full_sha256": "50ca3fc19b3ee11a22b00f486752ecf700cb89aeca68b1067e64c9e3d65855d9",
+      "full_bytes": 51232768,
+      "classic": {
+        "stage": "S2-vintage-mvp",
+        "mode": "vintage",
+        "dynamic_toggle_by_film_slot": true,
+        "film_count": 20,
+        "descriptor_va": "0x10ec7b0",
+        "first_glyph": "0x1e5",
+        "last_glyph": "0x1f8",
+        "decomp_buf_va": "0x30db300",
+        "last_tag_va": "0x30db2fc",
+        "base_tpl_va": "0x30db280",
+        "entry2_pack_va": "0x78678c",
+        "entry2_pack_bytes": 9272,
+        "lookup_code_va": "0xe78b28",
+        "lookup_code_bytes": 204,
+        "seg0_tail_bytes": 160,
+        "vintage_films": {
+          "PROVIA": {
+            "slot_idx": 0,
+            "mode_id": 0,
+            "glyph_id": "0x1e5",
+            "code": "STD",
+            "subtitle": "PROVIA 100",
+            "raw_sha256": "008fbd151103c29911da8f5520d3f9af107fb61d52ea65cc03244b502ffd34f1",
+            "lz_va": "0x7867dc",
+            "lz_bytes": 445
+          },
+          "ASTIA": {
+            "slot_idx": 1,
+            "mode_id": 1,
+            "glyph_id": "0x1e6",
+            "code": "ASTIA",
+            "subtitle": "SOFT COLOR",
+            "raw_sha256": "0932710a3861e972fe87227dc319cc346b42483f8cdab6928d58c95d3d30e02b",
+            "lz_va": "0x786999",
+            "lz_bytes": 418
+          },
+          "VELVIA": {
+            "slot_idx": 2,
+            "mode_id": 3,
+            "glyph_id": "0x1e7",
+            "code": "VELV",
+            "subtitle": "VIVID CHROME",
+            "raw_sha256": "c450d320cbd7bd05736fa3576d0127a95bc5a8ae1028f2a698d9c889fbd3c12c",
+            "lz_va": "0x786b3b",
+            "lz_bytes": 433
+          },
+          "SEPIA": {
+            "slot_idx": 3,
+            "mode_id": 5,
+            "glyph_id": "0x1e8",
+            "code": "SEPIA",
+            "subtitle": "WARM MONO",
+            "raw_sha256": "a4372c4bf5c7868e1668b714e01a3558a96187d53f749aaa9f95eb3d2f5ab2f6",
+            "lz_va": "0x786cec",
+            "lz_bytes": 433
+          },
+          "BW": {
+            "slot_idx": 4,
+            "mode_id": 7,
+            "glyph_id": "0x1e9",
+            "code": "B&W",
+            "subtitle": "MONOCHROME",
+            "raw_sha256": "3796519ff175d052b9987ea5dfbe1e3d9dc016b5835b67a6cbbc4963ac8aa67b",
+            "lz_va": "0x786e9d",
+            "lz_bytes": 425
+          },
+          "BW_R": {
+            "slot_idx": 5,
+            "mode_id": 8,
+            "glyph_id": "0x1ea",
+            "code": "B+R",
+            "subtitle": "MONO RED FLT",
+            "raw_sha256": "7c82955b3cfdab57762db2c14850aec435b9f8a4f7aad2970b05445cfe2dca94",
+            "lz_va": "0x787046",
+            "lz_bytes": 409
+          },
+          "BW_YE": {
+            "slot_idx": 6,
+            "mode_id": 9,
+            "glyph_id": "0x1eb",
+            "code": "B+Ye",
+            "subtitle": "MONO YEL FLT",
+            "raw_sha256": "fceb002546e9e060a3c10411da251b1ac09cc85fd4435ac1c9c6c0169e4d6d57",
+            "lz_va": "0x7871df",
+            "lz_bytes": 422
+          },
+          "BW_G": {
+            "slot_idx": 7,
+            "mode_id": 10,
+            "glyph_id": "0x1ec",
+            "code": "B+G",
+            "subtitle": "MONO GRN FLT",
+            "raw_sha256": "c3c0f7893989543a0d5553d7444af4d6564009dd76dc597b158da18b7ef8705b",
+            "lz_va": "0x787385",
+            "lz_bytes": 412
+          },
+          "PNS": {
+            "slot_idx": 8,
+            "mode_id": 11,
+            "glyph_id": "0x1ed",
+            "code": "NS",
+            "subtitle": "PRO NEG STD",
+            "raw_sha256": "9dba8af09e370cf93483cc9db7748a94fce3a039a0212908d9ca8d87bf35d563",
+            "lz_va": "0x787521",
+            "lz_bytes": 418
+          },
+          "PNH": {
+            "slot_idx": 9,
+            "mode_id": 12,
+            "glyph_id": "0x1ee",
+            "code": "NH",
+            "subtitle": "PRO NEG HI",
+            "raw_sha256": "5ebb6aaab468714dee46a0c870472c6b16d6d23753077d239b7f9ae3daa27a3f",
+            "lz_va": "0x7876c3",
+            "lz_bytes": 404
+          },
+          "CC": {
+            "slot_idx": 10,
+            "mode_id": 13,
+            "glyph_id": "0x1ef",
+            "code": "CC",
+            "subtitle": "CLASSIC CHRM",
+            "raw_sha256": "cdf149fff953780a836d3d216f5aa21a960c50674ddb2643116d8124e2f5d9a2",
+            "lz_va": "0x787857",
+            "lz_bytes": 380
+          },
+          "ACROS": {
+            "slot_idx": 11,
+            "mode_id": 14,
+            "glyph_id": "0x1f0",
+            "code": "ACROS",
+            "subtitle": "FINE B&W 100",
+            "raw_sha256": "1cc40acfdff116498cadb488aae272c9e6e57d861b6c0457a6f82cd8f2a777cf",
+            "lz_va": "0x7879d3",
+            "lz_bytes": 557
+          },
+          "ACROS_R": {
+            "slot_idx": 12,
+            "mode_id": 15,
+            "glyph_id": "0x1f1",
+            "code": "A+R",
+            "subtitle": "ACROS RED",
+            "raw_sha256": "612dbfb6b3493781fb1473993a0366ae82b0ea4f80181bfb59862dcb2500d848",
+            "lz_va": "0x787c00",
+            "lz_bytes": 543
+          },
+          "ACROS_Y": {
+            "slot_idx": 13,
+            "mode_id": 16,
+            "glyph_id": "0x1f2",
+            "code": "A+Ye",
+            "subtitle": "ACROS YELLOW",
+            "raw_sha256": "0398255f4d99087cdea7a766125f98d43938915d9fb4745722bcfd160fbe3881",
+            "lz_va": "0x787e1f",
+            "lz_bytes": 567
+          },
+          "ACROS_G": {
+            "slot_idx": 14,
+            "mode_id": 17,
+            "glyph_id": "0x1f3",
+            "code": "A+G",
+            "subtitle": "ACROS GREEN",
+            "raw_sha256": "b57786931ab1303eb1a3715163e6ebb9b51bd55ed4d15d14401d14d7c671c8b4",
+            "lz_va": "0x788056",
+            "lz_bytes": 536
+          },
+          "ETERNA": {
+            "slot_idx": 15,
+            "mode_id": 18,
+            "glyph_id": "0x1f4",
+            "code": "ETR",
+            "subtitle": "CINEMA 250D",
+            "raw_sha256": "acd5aef6bc856fc59d9cc8aaa201a948e3049cfa47a6e6b771348cddacb0ffb7",
+            "lz_va": "0x78826e",
+            "lz_bytes": 549
+          },
+          "NC": {
+            "slot_idx": 16,
+            "mode_id": 19,
+            "glyph_id": "0x1f5",
+            "code": "NC",
+            "subtitle": "CLASSIC NEG",
+            "raw_sha256": "de883277558d25bb68527c7044f50a6afcb580a15065d3b895453322c3f22e96",
+            "lz_va": "0x788493",
+            "lz_bytes": 453
+          },
+          "EB": {
+            "slot_idx": 17,
+            "mode_id": 20,
+            "glyph_id": "0x1f6",
+            "code": "EB",
+            "subtitle": "BLEACH BYPASS",
+            "raw_sha256": "178d79664c1e82240d08254bd57479459d668d501c71e7cd8cf8523a651dd810",
+            "lz_va": "0x788658",
+            "lz_bytes": 477
+          },
+          "NN": {
+            "slot_idx": 18,
+            "mode_id": 21,
+            "glyph_id": "0x1f7",
+            "code": "NN",
+            "subtitle": "NOSTALGIC NEG",
+            "raw_sha256": "5636433cc472c91fd2a7b4eab898c287ffd8f8b31865545c321b24b9934e2cf1",
+            "lz_va": "0x788835",
+            "lz_bytes": 428
+          },
+          "RA": {
+            "slot_idx": 19,
+            "mode_id": 22,
+            "glyph_id": "0x1f8",
+            "code": "RA",
+            "subtitle": "REALA ACE",
+            "raw_sha256": "48afe8bf200c7708ee6f9c51a9c44d65e99eb277b4730d1511f1dd74616094c8",
+            "lz_va": "0x7889e1",
+            "lz_bytes": 482
+          }
+        },
+        "merged_32x26_films": {},
+        "mode_map_va": "0x1baa948",
+        "dispatch_hook_va": "0x156d95c",
+        "dispatch_hook_bytes": 204,
+        "bitmap_prepare_va": "0x156d8bc",
+        "bitmap_prepare_bytes": 160
+      },
+      "entry2_free_bytes": 29692,
+      "seg1_head_free_bytes": 1464
+    }
+  },
+  "fastboot": {
+    "s2_vintage_full": {
+      "directory": "xh1_classic_s2_vintage_verified_fastboot",
+      "bytes": 192512,
+      "end_va": "0x2ef2c",
+      "safe_limit_va": "0x37000",
+      "headroom_to_safe_limit_bytes": 32980,
+      "sha256": "60a9f704d656f66c6652f7a7d095cb07e4ef8cf4bed0ffe65cf4346709336d89",
+      "sys_sha256": "d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693",
+      "five_segment_roundtrip_passed": true,
+      "non_215_anchor_fallback_passed": true
+    },
+    "s2_combo_full": {
+      "directory": "xh1_classic_s2_combo_verified_fastboot",
+      "bytes": 196608,
+      "end_va": "0x2f3b0",
+      "safe_limit_va": "0x37000",
+      "headroom_to_safe_limit_bytes": 31824,
+      "sha256": "b6ee05b2a9a3b72120e893d40e4896c1d088e27e20b36415ae26176431a3151a",
+      "sys_sha256": "d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693",
+      "five_segment_roundtrip_passed": true,
+      "non_215_anchor_fallback_passed": true
+    },
+    "s2_always_22": {
+      "directory": "xh1_classic_s2_always_22_verified_fastboot",
+      "bytes": 192512,
+      "end_va": "0x2eef4",
+      "safe_limit_va": "0x37000",
+      "headroom_to_safe_limit_bytes": 33036,
+      "sha256": "4879038f28e45f52d109e39b1072947d2c73e2e4e00c1d3cb6f8724d3d3765a8",
+      "sys_sha256": "d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693",
+      "five_segment_roundtrip_passed": true,
+      "non_215_anchor_fallback_passed": true
+    },
+    "s2_vintage_20": {
+      "directory": "xh1_classic_s2_vintage_20_verified_fastboot",
+      "bytes": 188416,
+      "end_va": "0x2d154",
+      "safe_limit_va": "0x37000",
+      "headroom_to_safe_limit_bytes": 40620,
+      "sha256": "544fa64ff0348c6e2f4b5659bd74388aaa78eb9af10b3a408eda1fd6c2aed747",
+      "sys_sha256": "d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693",
+      "five_segment_roundtrip_passed": true,
+      "non_215_anchor_fallback_passed": true
+    },
+    "s1_diag": {
+      "directory": "xh1_classic_s1_fastboot",
+      "bytes": 192512,
+      "end_va": "0x2e324",
+      "safe_limit_va": "0x37000",
+      "headroom_to_safe_limit_bytes": 36060,
+      "sha256": "21bc58356f3d4b461bd9321fb98f8657ca1bf98a95a43ae5585f15acf7404ce9",
+      "sys_sha256": "d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693",
+      "five_segment_roundtrip_passed": true,
+      "non_215_anchor_fallback_passed": true
+    }
+  },
+  "full_regressions": {
+    "base_22": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "base_v115": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "s2_vintage_full": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "s2_combo_full": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "s2_always_22": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "s2_vintage_20": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    },
+    "s1_diag": {
+      "passed": true,
+      "checks": 8,
+      "json_roundtrip_passed": true
+    }
+  },
+  "asset_manifest": {
+    "film_count": 22,
+    "all_sha256_match": true,
+    "raw_bytes": 45056,
+    "independent_lz77_stream_bytes": 10108,
+    "pointer_table_bytes": 88,
+    "aligned_pack_bytes": 10196
+  },
+  "pillow_free_builds_passed": [
+    "s2_vintage_full",
+    "s2_combo_full",
+    "s2_always_22",
+    "s2_vintage_20"
+  ],
+  "regressions_fixed": [
+    "verifier preserves S1 static bitmaps when resetting S2 runtime memory",
+    "verifier calls original queue reset on every frame",
+    "producer never overwrites the asynchronous DotLCD consumer bitmap buffer",
+    "Pillow is optional for firmware builds"
+  ],
+  "hardware": {
+    "s1": {
+      "status": "PASS",
+      "source": "用户交接确认；本次未附原始真机照片及测试日期"
+    },
+    "s2": {
+      "status": "PENDING",
+      "checklist": "HARDWARE_CHECKLIST.md"
+    }
+  },
+  "standalone_staged_validation": {
+    "s2_combo": {
+      "pillow_blocked": true,
+      "no_ael_module": true,
+      "byte_identical_to_verified_image": true,
+      "full_regression_passed": true
+    },
+    "base_v115": {
+      "pillow_blocked": true,
+      "no_ael_module": true,
+      "byte_identical_to_verified_image": true,
+      "full_regression_passed": true
+    },
+    "s1_diag": {
+      "pillow_blocked": true,
+      "no_ael_module": true,
+      "byte_identical_to_verified_image": true,
+      "full_regression_passed": true
+    }
+  }
+}

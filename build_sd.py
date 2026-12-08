@@ -17,6 +17,10 @@ def main() -> None:
     parser.add_argument("--out", type=Path, help="输出到新目录")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
+    parser.add_argument("--experimental-classic-lcd", action="store_true",
+                        help="构建复古胶卷肩屏实验包（默认关闭，含全 22 款 128×128 复古标签与动态切换）")
+    parser.add_argument("--classic-lcd-mode", choices=("vintage", "vintage-always", "diag"), default="vintage",
+                        help="复古肩屏模式：vintage（默认，由副屏设置胶片模拟项动态切换）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
                         help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即全菜单含 Q 菜单同步启用 0.5 档）")
@@ -31,7 +35,9 @@ def main() -> None:
             parser.error(f"缺少输入文件 {source}")
 
     default_out = "sd_build"
-    if args.experimental_top_lcd_film:
+    if args.experimental_classic_lcd:
+        default_out = f"sd_classic_lcd_{args.classic_lcd_mode}_experimental"
+    elif args.experimental_top_lcd_film:
         default_out = "sd_top_lcd_film_experimental"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
@@ -50,6 +56,8 @@ def main() -> None:
             tone_main_menu_only=tone_main_menu_only,
             experimental_top_lcd_film=args.experimental_top_lcd_film,
             distinct_effect_help=args.distinct_effect_help,
+            experimental_classic_lcd=args.experimental_classic_lcd,
+            classic_lcd_mode=args.classic_lcd_mode,
         )
         shutil.copyfile(stock_sys, staging / "ffsys.bin")
         sys_digest = hashlib.sha256((staging / "ffsys.bin").read_bytes()).hexdigest()
@@ -62,6 +70,13 @@ def main() -> None:
     print(f"22 款胶片、{tone_scope}及 30 秒熄屏待机已构建到 {output}")
     if args.experimental_top_lcd_film:
         print("肩屏胶片标识实验包：离线构建，真机待测。")
+    if args.experimental_classic_lcd:
+        if args.classic_lcd_mode == "diag":
+            print("复古肩屏 S1 大尺寸诊断包：NC=32×26 / EB=64×64 / NN=96×96 / RA=128×128，其余胶片保持原厂肩屏。")
+        elif args.classic_lcd_mode == "vintage":
+            print("复古胶卷肩屏 S2 包（全 22 款 128×128）：副显示屏设置含「胶片模拟」时显示复古胶卷，关闭该项即无缝切回原厂专业肩屏。")
+        else:
+            print("复古胶卷肩屏 S2 包（全 22 款 128×128，静态拍照 P/S/A/M 始终显示复古胶卷）。")
     if args.distinct_effect_help:
         print("效果菜单使用强 / 弱 / 关独立说明。")
 

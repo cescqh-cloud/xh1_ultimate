@@ -35,6 +35,7 @@ import patch_xh1_film_suite as base  # noqa: E402
 import patch_xh1_presets as presets  # noqa: E402
 import patch_xh1_standby as standby  # noqa: E402
 import patch_xh1_top_lcd as top_lcd  # noqa: E402
+import patch_xh1_top_lcd_classic as top_lcd_classic  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. 全固件安全黄金空洞布局（已实锤全零、0 引用、MMU 映射区内）
@@ -1401,6 +1402,8 @@ def patch_ffboot_ultimate(
     tone_main_menu_only: bool = False,
     experimental_top_lcd_film: bool = False,
     distinct_effect_help: bool = False,
+    experimental_classic_lcd: bool = False,
+    classic_lcd_mode: str = "vintage",
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
@@ -1409,6 +1412,11 @@ def patch_ffboot_ultimate(
         raise ValueError("整数档构建和主菜单半档构建只能选择一项")
     if experimental_top_lcd_film and hashlib.sha256(buf).hexdigest() != top_lcd.STOCK_SHA256:
         raise ValueError("肩屏实验补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
+    if experimental_classic_lcd:
+        if hashlib.sha256(buf).hexdigest() != top_lcd_classic.STOCK_SHA256:
+            raise ValueError("复古肩屏实验补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
+        if classic_lcd_mode not in top_lcd_classic.CLASSIC_MODES:
+            raise ValueError(f"不支持的复古肩屏模式 {classic_lcd_mode}，可选 {top_lcd_classic.CLASSIC_MODES}")
     if standby_seconds:
         if standby_seconds not in standby.TIMEOUTS:
             raise ValueError(f"拍摄待机时间应为 {standby.TIMEOUTS} 秒")
@@ -2096,7 +2104,99 @@ def patch_ffboot_ultimate(
             base.wr_u32(buf, va, base.enc_b(va, target, link=True), expected=old, desc=desc)
 
     top_lcd_info = None
-    if experimental_top_lcd_film:
+    classic_lcd_info = None
+    if experimental_classic_lcd:
+        # 校验尾洞全零，避免任何未知覆盖
+        for cname, s, e in (
+            ("SEG0_TAIL_CAVE", top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END),
+            ("SEG2_TAIL_CAVE", top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END),
+        ):
+            if any(buf[s:e]):
+                raise ValueError(f"{cname} [{s:#x}..{e:#x}) 非全零！")
+
+        if classic_lcd_mode == "diag":
+            s1_res = top_lcd_classic.build_s1_resources(
+                seg0_cursor,
+                films_for_32x26=films if experimental_top_lcd_film else None,
+            )
+            alloc_seg0_code(s1_res["lookup_code"], "CLASSIC_LCD_LOOKUP_STUBS")
+            base.wr_zero_cave(
+                buf, top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END,
+                s1_res["seg0_tail_va"], s1_res["seg0_tail_blob"], "CLASSIC_LCD_SEG0_TAIL",
+            )
+            base.wr_zero_cave(
+                buf, top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END,
+                s1_res["seg2_tail_va"], s1_res["seg2_tail_blob"], "CLASSIC_LCD_SEG2_TAIL",
+            )
+            s1_tpl_va = alloc_seg1_ro(top_lcd_classic.build_s1_templates(buf), "CLASSIC_LCD_S1_TEMPLATES")
+            s1_hook_blob, s1_hook_patches = top_lcd_classic.build_s1_dispatch_hook(seg1_head_cursor, s1_tpl_va)
+            s1_hook_va = alloc_seg1_head(s1_hook_blob, "CLASSIC_LCD_S1_DISPATCH")
+            all_lcd_patches = [*s1_res["lookup_patches"], *s1_hook_patches]
+            classic_lcd_info = dict(s1_res["meta"])
+            classic_lcd_info["templates_va"] = hex(s1_tpl_va)
+            classic_lcd_info["dispatch_hook_va"] = hex(s1_hook_va)
+            merged_32 = s1_res["meta"]["merged_32x26_films"]
+        else:
+            # S2 复古胶卷模式：20/22 档 LZ77 压缩流置于 Entry2 尾洞，运行时按需解压至 SEG2_TAIL_CAVE 2 KiB 缓冲
+            film_total = 16 + len(films)
+            dyn_toggle = classic_lcd_mode == "vintage"
+            # 先分配可能同时开启的 32×26 模板，再以对齐后的 entry2_cursor 放置 S2 压缩包
+            templates_32_va = None
+            if experimental_top_lcd_film:
+                templates_32_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
+            entry2_pack_va = (entry2_cursor + 3) & ~3
+            bitmap_prepare_blob = top_lcd_classic.build_s2_bitmap_prepare(seg1_head_cursor, entry2_pack_va)
+            bitmap_prepare_va = alloc_seg1_head(bitmap_prepare_blob, "CLASSIC_LCD_S2_BITMAP_PREPARE")
+            s2_res = top_lcd_classic.build_s2_vintage_bundle(
+                buf,
+                seg0_cursor,
+                entry2_pack_va,
+                film_total,
+                bitmap_prepare_va=bitmap_prepare_va,
+                films_for_32x26=films if experimental_top_lcd_film else None,
+                dynamic_toggle=dyn_toggle,
+            )
+            alloc_seg0_code(s2_res["lookup_code"], "CLASSIC_LCD_LOOKUP_STUBS")
+            actual_pack_va = alloc_entry2(s2_res["entry2_pack_blob"], "CLASSIC_LCD_S2_LZ_PACK")
+            if actual_pack_va != entry2_pack_va:
+                raise ValueError(f"S2 压缩包地址偏移异常: {actual_pack_va:#x} != {entry2_pack_va:#x}")
+            base.wr_zero_cave(
+                buf, top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END,
+                s2_res["seg0_tail_va"], s2_res["seg0_tail_blob"], "CLASSIC_LCD_SEG0_TAIL",
+            )
+            base.wr_zero_cave(
+                buf, top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END,
+                s2_res["seg2_tail_va"], s2_res["seg2_tail_blob"], "CLASSIC_LCD_SEG2_TAIL",
+            )
+            mode_map_va = alloc_seg1_ro(s2_res["mode_map_blob"], "CLASSIC_LCD_S2_MODE_MAP")
+            s2_hook_blob, s2_hook_patches = top_lcd_classic.build_s2_dispatch_hook(
+                seg1_head_cursor, mode_map_va, dynamic_toggle=dyn_toggle,
+            )
+            s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S2_DISPATCH")
+            all_lcd_patches = [*s2_res["lookup_patches"], *s2_hook_patches]
+            classic_lcd_info = dict(s2_res["meta"])
+            classic_lcd_info["mode_map_va"] = hex(mode_map_va)
+            classic_lcd_info["dispatch_hook_va"] = hex(s2_hook_va)
+            classic_lcd_info["dispatch_hook_bytes"] = len(s2_hook_blob)
+            classic_lcd_info["bitmap_prepare_va"] = hex(bitmap_prepare_va)
+            classic_lcd_info["bitmap_prepare_bytes"] = len(bitmap_prepare_blob)
+            merged_32 = s2_res["meta"]["merged_32x26_films"]
+
+        if experimental_top_lcd_film:
+            if classic_lcd_mode == "diag":
+                templates_32_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
+            selectors, selector_patches = top_lcd.build_selectors(seg1_head_cursor, films, templates_32_va)
+            sel_va = alloc_seg1_head(selectors, "TOP_LCD_FILM_SELECTORS")
+            all_lcd_patches.extend(selector_patches)
+            top_lcd_info = {
+                "merged_into_classic_lcd": True,
+                "selector_va": hex(sel_va),
+                "templates_va": hex(templates_32_va),
+                "glyph_ids": {k: v["glyph_id"] for k, v in merged_32.items()},
+            }
+        for va, old, new, desc in all_lcd_patches:
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+    elif experimental_top_lcd_film:
         resources, resource_patches, top_lcd_info = top_lcd.build_resources(seg0_cursor, films)
         alloc_seg0_code(resources, "TOP_LCD_FILM_RESOURCES")
         templates_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
@@ -2116,6 +2216,7 @@ def patch_ffboot_ultimate(
         "experimental_films": [f["title"] for f in extra_films],
         "standby_seconds": standby_seconds,
         "experimental_top_lcd_film": top_lcd_info,
+        "experimental_classic_lcd": classic_lcd_info,
         "distinct_effect_help": distinct_effect_help,
         "max_ico_id": hex(0xFF000000 | max_ico_id),
         "max_msg_id": hex(max_msg_id),
@@ -2193,6 +2294,10 @@ def main() -> None:
     parser.add_argument("--export-json", type=Path, default=None, help="导出完整可调参 JSON")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="实验性照片肩屏胶片标识（默认关闭，真机待测）")
+    parser.add_argument("--experimental-classic-lcd", action="store_true",
+                        help="实验性复古胶卷肩屏补丁（默认关闭，含 22 款 128×128 复古标签与动态原厂切换）")
+    parser.add_argument("--classic-lcd-mode", choices=top_lcd_classic.CLASSIC_MODES, default="vintage",
+                        help="配合 --experimental-classic-lcd 使用：vintage（默认，含副屏胶片槽动态切换）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--distinct-effect-help", action="store_true",
                         help="修正色彩效果/彩色铬蓝三档帮助文字（默认关闭，单独对照）")
     args = parser.parse_args()
@@ -2205,7 +2310,9 @@ def main() -> None:
                                 config_override=args.config_json, standby_seconds=args.standby_seconds,
                                 stock_tone=args.stock_tone, tone_main_menu_only=args.tone_main_menu_only,
                                 experimental_top_lcd_film=args.experimental_top_lcd_film,
-                                distinct_effect_help=args.distinct_effect_help)
+                                distinct_effect_help=args.distinct_effect_help,
+                                experimental_classic_lcd=args.experimental_classic_lcd,
+                                classic_lcd_mode=args.classic_lcd_mode)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
     tone = "原厂整数档" if args.stock_tone else "0.5 档"
@@ -2218,6 +2325,9 @@ def main() -> None:
         print("  半档入口     图像质量菜单与 C1–C7，Q 菜单采用原厂整数档")
     if info['experimental_top_lcd_film']:
         print(f"  肩屏实验     {json.dumps(info['experimental_top_lcd_film'], ensure_ascii=False)}")
+    if info['experimental_classic_lcd']:
+        summary = {k: v for k, v in info['experimental_classic_lcd'].items() if k not in ('vintage_films', 'diag_glyphs')}
+        print(f"  复古肩屏     {json.dumps(summary, ensure_ascii=False)}")
     if args.distinct_effect_help:
         print("  效果说明     强 / 弱 / 关使用独立帮助文字")
     print(f"  输出镜像     : {args.output} ({info['output_size']:,} B)")
