@@ -99,6 +99,7 @@ xh1_ultimate/
 │   └── verify_ultimate_all.py   # 全维度离线验收脚本（反汇编、白点守恒、色温仿真、图标往返、JSON 回环）
 ├── docs/
 │   ├── icons_preview.png        # 矢量图标渲染预览图
+│   ├── research/film-expansion-limits.md # 25 档胶片扩容硬边界与避坑指南
 │   ├── research/v1.1.4/         # 本版研究与图片索引
 │   ├── research/top-lcd-film/  # 肩屏定位、资源预览、验证与真机清单
 │   ├── research/sd-boot/       # 富士快启案例与当前卡的读取证据
@@ -231,6 +232,20 @@ python scripts/verify_effect_help.py --stock path/to/orig_ffboot.bin --image sd_
 
 直接 AWB 检查执行读写、转换、增益及 EXIF 指令，但测量结果和底层接口采用受控输入。菜单提交在显示/ISP 通知前截停；身份检查另执行真实菜单 actor 至选中行写入，覆盖 P/S/A/M × 全部 14 个 WB 选项。C1–C7 检查执行原厂复制、模型重建和显示读取。集成研究在校准入口复现缓存增益旁路，退出 0 只表示旁路成功复现，**不表示成像覆盖已修复**。[证据与复测步骤](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
 
+## 滤镜继续扩容的已知限制（25 档边界）
+
+经对 X-H1 2.15 全固件反汇编核查，**原厂菜单引擎本身并没有 24 项硬上限**（菜单状态数组 `0x012D2EC4 + 0x20` 为 992 B，UI Core 缓存 `0x02510EA0` 可装 1,000 项，原厂自带 41/31/28 项菜单）。在当前 v1.1.5（22 档）基础上继续往里加滤镜，**加到第 25 款就卡死**主要由以下 5 处补丁边界触发：
+
+| 限制点 | 当前 v1.1.5（22 档）实测余量 / 边界 | 扩至 25+ 档时的处理要求 |
+| --- | --- | --- |
+| **Entry 2 / GVFF 空洞容量** | `GVFF_CAVE` 余 `1,488 B`，`ENTRY2_CAVE` 余 `23,456 B`；每增 1 款完整 5 图标 + 10 组菜单约需 `8.1 KB`，**第 25 款会爆洞撞穿 `0x00790000` MMU 终点导致死机** | 压缩/精简新增滤镜矢量图标体积（从 `~7.5 KB` 压至 `~1.5 KB`），即可在现有空洞容纳 35~40+ 款而不碰 MMU 段表 |
+| **Entry 2 前置固定区踩踏** | `NEW_MSG_EXT_VA (0x00781400)` 已用 48 条，叠加两张 Q 菜单半档表后距 `ENTRY2_DYN_START (0x00782800)` 仅剩约 `~550 B`（< 2 款文案） | 取消 `ICO_EXT`/`MSG_EXT`/`ENTRY2_DYN_START` 固定偏移，改为顺序动态分配，并同步更新全部上限引用 |
+| **`seg0` 尾洞（肩屏字模）** | `SEG0_CODE_CAVE` 仅余 `324 B`（开启肩屏标识时每款新字模约 `110 B`，最多再加 2 款） | 将 `32×26` 肩屏字模数据移出 `seg0 .text` 尾洞，放至只读空洞 |
+| **`ConvTable` 12 槽 & UI 特判** | 原厂 `ConvMain/ConvBkt` 仅 21 行；`UI Core (0x026ACAA8/0x026ACAE0)` 特判了 `ui_id = 7` 与 `16` 联动查 `0x265` | 扩容搬迁后必须同步更新 `0x010D15B8` 中全部 12 槽（`0x264..0x269` 与 `0x26C..0x271`），且新滤镜避开 `ui_id = 7` |
+| **`seg1` 跳板、EXIF 与快启包** | `seg1_ro` 余 `2,064 B`（每款曲线+矩阵 `188 B`）；线性 EXIF 公式 `(r2+8)<<8` 在第 9 款新滤镜（总 25 档）处溢出至 `0x1000` | 将 `seg1` 10 处 `slot` 上限检查、EXIF 映射与 `EXPERIMENTAL_FILM_KEYS` 改为全表驱动，扩容后重跑 `build_fastboot.py` 回环验证 |
+
+完整地址表、反汇编实锤证据与 40+ 款扩容改造方案见：[docs/research/film-expansion-limits.md](docs/research/film-expansion-limits.md)。
+
 ## 静态照片 HDR 研究
 
 目标是按一次快门拍摄三张不同曝光，并在机内合成一张照片。已在 X-H1 2.15 中定位连续曝光包围的状态表和双重曝光的保存处理器。电脑端验证了模拟三帧的亮部融合。机内还需确认三帧缓冲区的有效期，以及将合成结果交回 JPEG 管线的入口。当前实验构建提供胶片扩展。[X-H1 曝光包围](https://app.fujifilm-dsc.com/en/manual/x-h1/taking_photo/bracketing/index.html) · [X-T4 HDR](https://fujifilm-dsc.com/en/manual/x-t4/taking_photo/hdr/index.html)
@@ -257,6 +272,7 @@ python scripts/verify_effect_help.py --stock path/to/orig_ffboot.bin --image sd_
 ## 延伸阅读
 - 简洁版本变动见：[CHANGELOG.md](CHANGELOG.md)
 - 完整逆向与排雷实录见：[JOURNEY.md](JOURNEY.md)
+- 25 档胶片扩容限制与二次开发避坑：[docs/research/film-expansion-limits.md](docs/research/film-expansion-limits.md)
 
 ## 免责声明
 本项目按现状提供，不保证稳定性或兼容性。SD 卡启动不写入机身固件，但不等于没有风险，仍可能出现启动失败、异常或数据丢失。请先备份照片和相机设置，仅在支持的 X-H1 2.15 上使用独立测试卡验证，不要将项目文件刷入机身。
