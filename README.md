@@ -5,7 +5,9 @@
 > [!IMPORTANT]
 > **本项目为非官方社区项目，仅供学习与技术研究，与富士官方无隶属关系，也未获其认可。** 使用前请阅读[免责声明](#免责声明)。
 
-[下载 v1.1.5 快启版（推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+[下载 v1.1.5 快启版（稳定推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+
+> **v1.1.6 测试版（Pre-release）**：新增 **Stage S3 复古胶卷数据背肩屏**（全 22 款 128×128 胶卷盒 + 底部三栏实时 **快门 / 光圈 / ISO**，并在 `设置 → 屏幕设置` 底部新增 **「复古胶卷肩屏：开 / 关」** 原生独立开关，兼容 192 KiB 秒开机快启）。[下载 v1.1.6 测试版快启包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_full.zip) · [v1.1.6 测试版说明](docs/releases/v1.1.6-beta.1.md) · [复古肩屏研究](docs/research/top-lcd-classic/README.md)
 
 > **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
 

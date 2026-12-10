@@ -123,6 +123,16 @@ MSG_FUJI_STRONG = 0x000005AA
 MSG_FUJI_WEAK   = 0x000005AB
 MSG_FUJI_OFF    = 0x000005AC
 
+# Stage S3 复古胶卷肩屏独立开关菜单坐标（屏幕设置 -> 紧邻副显示屏背景色下方）
+SCREEN_SETUP_NODE_VA         = 0x00F49010
+SCREEN_SETUP_OLD_VAL         = 0x00F71E68
+SCREEN_SETUP_OLD_DISP        = 0x00F39F28
+SCREEN_SETUP_SUB_BG_KEY      = 0x00000110
+SCREEN_SETUP_CLASSIC_LCD_KEY = 0x00000114
+SCREEN_SETUP_SUB_BG_NODE_VA  = 0x00F5A8C8
+CONV_2LEVEL_IDENTITY_VA      = 0x00F29578  # 原厂 0x1C 共享 2 档恒等 ConvTable (0->0, 1->1)
+CLASSIC_LCD_NODE_ID          = 0x00000388
+
 # ---------------------------------------------------------------------------
 # 2B. 阶段 A 常量（全胶片 0.5 档高光 / 阴影：−2 ~ +4 共 13 档，向后兼容 0..8）
 # ---------------------------------------------------------------------------
@@ -426,6 +436,51 @@ def build_seg0_nvram_write_stub(va: int, main_off: int, c17_off: int) -> bytes:
     insns[idx_beq_main] = base.enc_b(va + idx_beq_main * 4, lbl_main, cond=0x0)
     insns[idx_bne_c17]  = base.enc_b(va + idx_bne_c17 * 4,  lbl_c17_store, cond=0x1)
     insns[idx_bne_main] = base.enc_b(va + idx_bne_main * 4, lbl_main_store, cond=0x1)
+    return struct.pack(f"<{len(insns)}I", *insns)
+
+
+def build_seg0_nvram_read_main_only_stub(va: int, main_off: int, default_val: int = 0) -> bytes:
+    """Main-only NVRAM Read case（如屏幕设置类全局开关，不进 C1-C7）：r1=bank, r2=is_default -> r0=u8."""
+    insns = [
+        0xE3520001,                                         # cmp    r2, #1
+        0x03A00000 | (default_val & 0xFF),                  # moveq  r0, #default_val
+        0x08BD8818,                                         # popeq  {r3, r4, fp, pc}
+        base.enc_movw(0, NVRAM_MAIN_BASE & 0xFFFF),
+        base.enc_movt(0, (NVRAM_MAIN_BASE >> 16) & 0xFFFF),
+        base.enc_movw(2, NVRAM_BANK_STRIDE),
+        enc_mla(0, 2, 1, 0),                                # r0 += bank * 0x1704
+        enc_ldrb_uimm(0, 0, main_off),                      # ldrb   r0, [r0, #main_off]
+        0xE8BD8818,                                         # pop    {r3, r4, fp, pc}
+    ]
+    return struct.pack(f"<{len(insns)}I", *insns)
+
+
+def build_seg0_nvram_write_main_only_stub(va: int, main_off: int, max_val: int = 1, default_val: int = 0) -> bytes:
+    """Main-only NVRAM Write case（不进 C1-C7）：r4=val, r5=bank, r7=is_reset -> b 0x00C06790."""
+    insns: list[int] = []
+    cur = lambda: va + len(insns) * 4
+    emit = insns.append
+
+    emit(0xE3570000)                                         # cmp    r7, #0
+    emit(0x13A04000 | (default_val & 0xFF))                  # movne  r4, #default_val
+    emit(0xE3540000 | (max_val & 0xFF))                      # cmp    r4, #max_val
+    emit(0x83A04000 | (default_val & 0xFF))                  # movhi  r4, #default_val
+    emit(0xE3550000)                                         # cmp    r5, #0
+    idx_bne = len(insns); emit(0)                            # bne    lbl_store
+    emit(base.enc_movw(1, NVRAM_SHADOW_BASE & 0xFFFF))
+    emit(base.enc_movt(1, (NVRAM_SHADOW_BASE >> 16) & 0xFFFF))
+    emit(base.enc_movw(3, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(3, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
+    emit(enc_ldrb_uimm(2, 3, main_off))
+    emit(enc_strb_uimm(2, 1, main_off))
+    lbl_store = cur()
+    emit(base.enc_movw(3, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(3, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
+    emit(base.enc_movw(2, NVRAM_BANK_STRIDE))
+    emit(enc_mla(3, 2, 5, 3))
+    emit(enc_strb_uimm(4, 3, main_off))
+    emit(base.enc_b(cur(), SEG0_NVRAM_W_TAIL, cond=0xE))
+    insns[idx_bne] = base.enc_b(va + idx_bne * 4, lbl_store, cond=0x1)
     return struct.pack(f"<{len(insns)}I", *insns)
 
 
@@ -1643,6 +1698,20 @@ def patch_ffboot_ultimate(
         for key, strong in (("cce", msg_cce_desc), ("ccfxb", msg_ccfxb_desc)):
             effect_help[key] = (strong, *(add_msg(text, grain_desc_props) for text in help_text[key]))
 
+    # Stage S3 复古胶卷肩屏原生开关菜单文案（仅启用 vintage 模式时追加，关闭时基线逐字节不变）
+    classic_lcd_menu_switch = bool(experimental_classic_lcd and classic_lcd_mode == "vintage")
+    classic_lcd_msg_ids: dict[str, int] = {}
+    if classic_lcd_menu_switch:
+        sub_bg_title_props = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E60 * 10)
+        sub_bg_opt_props   = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E61 * 10)
+        sub_bg_help_props  = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E71 * 10)
+        classic_lcd_msg_ids = {
+            "title":    add_msg("复古胶卷肩屏" if use_chinese else "CLASSIC SUB LCD", sub_bg_title_props),
+            "on":       add_msg("开" if use_chinese else "ON", sub_bg_opt_props),
+            "on_help":  add_msg("胶卷盒与光圈快门ISO显示" if use_chinese else "Film box with SS/F/ISO", sub_bg_help_props),
+            "off_help": add_msg("恢复原厂专业参数肩屏" if use_chinese else "Restore native sub monitor", sub_bg_help_props),
+        }
+
     max_msg_id = next_msg_id - 1
     base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_CAVE_END, NEW_MSG_EXT_VA, bytes(msg_ext_blob), "NEW_MSG_EXT")
     for va in base.MSG_EXT_BASE_REFS:
@@ -2137,15 +2206,79 @@ def patch_ffboot_ultimate(
             classic_lcd_info["dispatch_hook_va"] = hex(s1_hook_va)
             merged_32 = s1_res["meta"]["merged_32x26_films"]
         else:
-            # S2 复古胶卷模式：20/22 档 LZ77 压缩流置于 Entry2 尾洞，运行时按需解压至 SEG2_TAIL_CAVE 2 KiB 缓冲
+            # S3 复古胶卷 + 实时快门/光圈/ISO + 原生屏幕设置菜单开关
             film_total = 16 + len(films)
             dyn_toggle = classic_lcd_mode == "vintage"
-            # 先分配可能同时开启的 32×26 模板，再以对齐后的 entry2_cursor 放置 S2 压缩包
+            # 先分配可能同时开启的 32×26 模板，再以对齐后的 entry2_cursor 放置压缩包
             templates_32_va = None
             if experimental_top_lcd_film:
                 templates_32_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
+            # 若为 vintage 模式，挂接「屏幕设置 -> 复古胶卷肩屏 (开/关)」独立原生菜单开关
+            menu_switch_meta = None
+            if dyn_toggle:
+                sw_item = top_lcd_classic.CLASSIC_LCD_ITEM_ID
+                sw_off = top_lcd_classic.CLASSIC_LCD_MAIN_OFF
+                base.wr_u32(buf, SEG0_CONV_INDEX_VA + sw_item * 4, CONV_2LEVEL_IDENTITY_VA,
+                            expected=0, desc="Conv[0x030] Classic Sub LCD")
+                r_sw_va = alloc_seg0_code(
+                    build_seg0_nvram_read_main_only_stub(seg0_cursor, sw_off, default_val=0),
+                    "NVRAM_R_CLASSIC_LCD",
+                )
+                w_sw_va = alloc_seg0_code(
+                    build_seg0_nvram_write_main_only_stub(seg0_cursor, sw_off, max_val=1, default_val=0),
+                    "NVRAM_W_CLASSIC_LCD",
+                )
+                base.wr_u32(buf, SEG0_NVRAM_READ_TBL + (sw_item - 1) * 4, r_sw_va,
+                            expected=SEG0_NVRAM_R_DEFAULT, desc="NV_R[0x030] Classic Sub LCD")
+                base.wr_u32(buf, SEG0_NVRAM_WRITE_TBL + (sw_item - 1) * 4, w_sw_va,
+                            expected=SEG0_NVRAM_W_DEFAULT, desc="NV_W[0x030] Classic Sub LCD")
+
+                # 2 档子选项表（上=0 开，下=1 关），克隆原厂 0x00F5A8C8 (副显示屏背景色)
+                sw_val_blob = struct.pack("<6I", 0, 0, 1, 0, 0x7FFFFFFE, 0)
+                sw_disp_blob = b"".join([
+                    struct.pack("<12I", 0, classic_lcd_msg_ids["on"], classic_lcd_msg_ids["on_help"], *([0] * 9)),
+                    struct.pack("<12I", 0, MSG_FUJI_OFF, classic_lcd_msg_ids["off_help"], *([0] * 9)),
+                    struct.pack("<12I", *([0xFFFFFFFF] * 12)),
+                ])
+                sw_val_va = alloc_entry2(sw_val_blob, "SUB_VAL_CLASSIC_LCD_2LEVEL")
+                sw_disp_va = alloc_entry2(sw_disp_blob, "DISP_CLASSIC_LCD_2LEVEL")
+                sw_node_va = alloc_entry2(
+                    clone_menu_node(SCREEN_SETUP_SUB_BG_NODE_VA, sw_item, sw_val_va, sw_disp_va, CLASSIC_LCD_NODE_ID),
+                    "NODE_CLASSIC_LCD_SCREEN_SETUP",
+                )
+                scr_val_blob, scr_disp_blob = expand_parent_menu_tables(
+                    buf, SCREEN_SETUP_OLD_VAL, SCREEN_SETUP_OLD_DISP,
+                    [
+                        (
+                            SCREEN_SETUP_SUB_BG_KEY,
+                            SCREEN_SETUP_CLASSIC_LCD_KEY,
+                            sw_node_va,
+                            (0x05D3, 0, classic_lcd_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                        ),
+                    ],
+                )
+                new_scr_val_va = alloc_entry2(scr_val_blob, "NEW_SCREEN_SETUP_VAL")
+                new_scr_disp_va = alloc_entry2(scr_disp_blob, "NEW_SCREEN_SETUP_DISP")
+                base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x14, new_scr_val_va,
+                            expected=SCREEN_SETUP_OLD_VAL, desc="SCREEN_SETUP val_ptr")
+                base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x18, new_scr_disp_va,
+                            expected=SCREEN_SETUP_OLD_DISP, desc="SCREEN_SETUP disp_ptr")
+                menu_switch_meta = {
+                    "item_id": hex(sw_item),
+                    "nvram_main_off": hex(sw_off),
+                    "nvram_va": hex(top_lcd_classic.CLASSIC_LCD_NVRAM_VA),
+                    "read_stub_va": hex(r_sw_va),
+                    "write_stub_va": hex(w_sw_va),
+                    "node_va": hex(sw_node_va),
+                    "screen_setup_val_va": hex(new_scr_val_va),
+                    "screen_setup_disp_va": hex(new_scr_disp_va),
+                    "msg_ids": {k: hex(v) for k, v in classic_lcd_msg_ids.items()},
+                }
+
             entry2_pack_va = (entry2_cursor + 3) & ~3
-            bitmap_prepare_blob = top_lcd_classic.build_s2_bitmap_prepare(seg1_head_cursor, entry2_pack_va)
+            bitmap_prepare_blob = top_lcd_classic.build_s2_bitmap_prepare(
+                seg1_head_cursor, entry2_pack_va, film_count=film_total,
+            )
             bitmap_prepare_va = alloc_seg1_head(bitmap_prepare_blob, "CLASSIC_LCD_S2_BITMAP_PREPARE")
             s2_res = top_lcd_classic.build_s2_vintage_bundle(
                 buf,
@@ -2155,11 +2288,12 @@ def patch_ffboot_ultimate(
                 bitmap_prepare_va=bitmap_prepare_va,
                 films_for_32x26=films if experimental_top_lcd_film else None,
                 dynamic_toggle=dyn_toggle,
+                with_exposure_bar=True,
             )
             alloc_seg0_code(s2_res["lookup_code"], "CLASSIC_LCD_LOOKUP_STUBS")
             actual_pack_va = alloc_entry2(s2_res["entry2_pack_blob"], "CLASSIC_LCD_S2_LZ_PACK")
             if actual_pack_va != entry2_pack_va:
-                raise ValueError(f"S2 压缩包地址偏移异常: {actual_pack_va:#x} != {entry2_pack_va:#x}")
+                raise ValueError(f"S3 压缩包地址偏移异常: {actual_pack_va:#x} != {entry2_pack_va:#x}")
             base.wr_zero_cave(
                 buf, top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END,
                 s2_res["seg0_tail_va"], s2_res["seg0_tail_blob"], "CLASSIC_LCD_SEG0_TAIL",
@@ -2169,17 +2303,23 @@ def patch_ffboot_ultimate(
                 s2_res["seg2_tail_va"], s2_res["seg2_tail_blob"], "CLASSIC_LCD_SEG2_TAIL",
             )
             mode_map_va = alloc_seg1_ro(s2_res["mode_map_blob"], "CLASSIC_LCD_S2_MODE_MAP")
+            char_tables_va = alloc_seg1_ro(s2_res["char_tables_blob"], "CLASSIC_LCD_S3_CHAR_TABLES")
             s2_hook_blob, s2_hook_patches = top_lcd_classic.build_s2_dispatch_hook(
-                seg1_head_cursor, mode_map_va, dynamic_toggle=dyn_toggle,
+                seg1_head_cursor,
+                mode_map_va,
+                dynamic_toggle=dyn_toggle,
+                char_tables_va=char_tables_va,
             )
-            s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S2_DISPATCH")
+            s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S3_DISPATCH")
             all_lcd_patches = [*s2_res["lookup_patches"], *s2_hook_patches]
             classic_lcd_info = dict(s2_res["meta"])
             classic_lcd_info["mode_map_va"] = hex(mode_map_va)
+            classic_lcd_info["char_tables_va"] = hex(char_tables_va)
             classic_lcd_info["dispatch_hook_va"] = hex(s2_hook_va)
             classic_lcd_info["dispatch_hook_bytes"] = len(s2_hook_blob)
             classic_lcd_info["bitmap_prepare_va"] = hex(bitmap_prepare_va)
             classic_lcd_info["bitmap_prepare_bytes"] = len(bitmap_prepare_blob)
+            classic_lcd_info["menu_switch"] = menu_switch_meta
             merged_32 = s2_res["meta"]["merged_32x26_films"]
 
         if experimental_top_lcd_film:

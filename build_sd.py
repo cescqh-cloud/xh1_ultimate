@@ -18,9 +18,9 @@ def main() -> None:
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
     parser.add_argument("--experimental-classic-lcd", action="store_true",
-                        help="构建复古胶卷肩屏实验包（默认关闭，含全 22 款 128×128 复古标签与动态切换）")
+                        help="构建复古胶卷肩屏实验包（默认关闭，含全 22 款复古胶卷 + 实时光圈/快门/ISO 与屏幕设置原生开关）")
     parser.add_argument("--classic-lcd-mode", choices=("vintage", "vintage-always", "diag"), default="vintage",
-                        help="复古肩屏模式：vintage（默认，由副屏设置胶片模拟项动态切换）/ vintage-always / diag（S1诊断）")
+                        help="复古肩屏模式：vintage（默认，在「屏幕设置 -> 复古胶卷肩屏」独立开关）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
                         help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即全菜单含 Q 菜单同步启用 0.5 档）")
@@ -74,9 +74,9 @@ def main() -> None:
         if args.classic_lcd_mode == "diag":
             print("复古肩屏 S1 大尺寸诊断包：NC=32×26 / EB=64×64 / NN=96×96 / RA=128×128，其余胶片保持原厂肩屏。")
         elif args.classic_lcd_mode == "vintage":
-            print("复古胶卷肩屏 S2 包（全 22 款 128×128）：副显示屏设置含「胶片模拟」时显示复古胶卷，关闭该项即无缝切回原厂专业肩屏。")
+            print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO）：可在「屏幕设置 → 复古胶卷肩屏」随时开关，关闭即 100% 切回原厂专业肩屏。")
         else:
-            print("复古胶卷肩屏 S2 包（全 22 款 128×128，静态拍照 P/S/A/M 始终显示复古胶卷）。")
+            print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO，静态拍照 P/S/A/M 始终显示）。")
     if args.distinct_effect_help:
         print("效果菜单使用强 / 弱 / 关独立说明。")
 

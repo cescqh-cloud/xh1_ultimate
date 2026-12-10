@@ -40,7 +40,14 @@ DISPATCH_ORIG_WORD = 0xEB0AE948     # bl #0x029CD994
 NATIVE_PHOTO_DRAW_VA = 0x029CD994
 NATIVE_ENQUEUE_VA = 0x0265AFFC
 NATIVE_MEMCPY_VA = 0x00D3B3CC
-NATIVE_SLOT_GETTER_VA = 0x026B2AE0  # 读取原厂「副显示屏设置」8 个自定义槽位
+NATIVE_SLOT_GETTER_VA = 0x026B2AE0  # 读取原厂「副显示屏设置」8 个自定义槽位（S2 旧参考）
+NATIVE_EXP_FORMAT_VA = 0x026A6BE0   # 原厂实时曝光格式化函数：2=快门, 3=光圈, 4=ISO -> 0x0250CAF8
+DOTLCD_DOUBLE_BUF_VA = 0x0251E4B4   # 原厂双缓冲控制块（+1=count, +0xB80=curr[32], stride=0x5C）
+
+# Stage S3 独立菜单开关锚点（四重零占用 item_id + Main NVRAM 零占用字节，不进 C1–C7）
+CLASSIC_LCD_ITEM_ID = 0x030
+CLASSIC_LCD_MAIN_OFF = 0x0F22       # 0x012F3050 + 0x0F22 (ROM 默认=0=开; 1=关)
+CLASSIC_LCD_NVRAM_VA = 0x012F3050 + CLASSIC_LCD_MAIN_OFF
 
 CLASSIC_MODES = ("vintage", "vintage-always", "diag")
 
@@ -50,7 +57,7 @@ SEG0_TAIL_END = 0x010ECFE0          # 距 seg0 len 边界 0x010ED000 留 32 B �
 SEG2_TAIL_START = 0x030DB280
 SEG2_TAIL_END = 0x030DBF80          # 距 seg2 尾界 0x030DC000 留 128 B 余量，总计 3,328 B
 
-# S2 运行时单一 2,048 B RW 解压缓冲区与状态变量（均位于 SEG2_TAIL_CAVE，初始全零不占快启体积）
+# S2/S3 运行时单一 2,048 B RW 解压缓冲区与状态变量（均位于 SEG2_TAIL_CAVE，初始全零不占快启体积）
 S2_BASE_TPL_VA = 0x030DB280         # 84 B 基准模板 (w=128, h=128, x=0, y=0)
 S2_LAST_TAG_VA = 0x030DB2FC         # 4 B 已解压胶片标记 (slot_idx + 1, 初值 0)
 S2_DECOMP_BUF_VA = 0x030DB300       # 2,048 B 运行时 128×128 1bpp 解压缓冲 [0x030DB300..0x030DBB00)
@@ -58,6 +65,7 @@ S2_DECOMP_BUF_VA = 0x030DB300       # 2,048 B 运行时 128×128 1bpp 解压缓�
 # 与 patch_xh1_top_lcd.py 共享的三个查找位（原指令均为 ldr r4, [fp, #-0x30]）
 LOOKUPS = top_lcd.LOOKUPS
 FIRST_CLASSIC_GLYPH = 0x1E5         # 严格避开原厂 0x000..0x1DE 与 32×26 胶片扩展 0x1DF..0x1E4
+FIRST_EXP_GLYPH = FIRST_CLASSIC_GLYPH + len(assets.VINTAGE_FILM_SPECS)  # 0x1FB..0x211 (23 个 11px 静态曝光字模)
 
 # S1 四级诊断图案规格：(标签, MODE_ID, glyph_id, width, height, x, y, 存放段)
 DIAG_SPECS = (
@@ -375,13 +383,32 @@ def build_s1_dispatch_hook(stub_va: int, templates_va: int) -> tuple[bytes, list
 
 
 # ===========================================================================
-# S2 复古胶卷 MVP（全 22 款 / 20 档边界 + 运行时 LZ77 解压 + 动态原厂切换）
+# S2/S3 复古胶卷 + 实时曝光参数（全 22 款 / 20 档边界 + LZ77 + 原生菜单开关）
 # ===========================================================================
 def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
     """按本次构建档位（20 或 22）返回启用的复古胶卷规格列表。"""
     if film_count not in (20, 22):
         raise ValueError(f"复古肩屏仅支持 20 或 22 档构建，当前={film_count}")
     return [s for s in assets.VINTAGE_FILM_SPECS if film_count == 22 or s[7]]
+
+
+def build_s3_char_tables() -> bytes:
+    """构建 256 B 曝光字符查表（前 128 B = glyph 偏移 0..22，后 128 B = 像素宽度）。
+
+    将原厂超长曝光特殊字符直接归一化：'G' -> "'" (分引号)，'Z' -> '0'，未知字符回退空格。
+    """
+    space_idx, space_w, _ = assets.EXPOSURE_CHAR_MAP[" "]
+    gid_off = bytearray([space_idx] * 128)
+    char_w = bytearray([space_w] * 128)
+    for ch, (idx, w, _bmp) in assets.EXPOSURE_CHAR_MAP.items():
+        code = ord(ch)
+        if code < 128:
+            gid_off[code] = idx
+            char_w[code] = w
+    # 原厂 0x026A2A88 超长曝光 (>60s) 编码映射：'G' = 分引号 "'", 'Z' = 小零 '0'
+    gid_off[ord("G")], char_w[ord("G")] = assets.EXPOSURE_CHAR_MAP["'"][0], assets.EXPOSURE_CHAR_MAP["'"][1]
+    gid_off[ord("Z")], char_w[ord("Z")] = assets.EXPOSURE_CHAR_MAP["0"][0], assets.EXPOSURE_CHAR_MAP["0"][1]
+    return bytes(gid_off) + bytes(char_w)
 
 
 def build_s2_vintage_bundle(
@@ -393,21 +420,25 @@ def build_s2_vintage_bundle(
     bitmap_prepare_va: int,
     films_for_32x26: list[dict] | None = None,
     dynamic_toggle: bool = True,
+    with_exposure_bar: bool = True,
 ) -> dict:
-    """构建 S2 全套复古胶卷资源：
-    - SEG0_TAIL_CAVE：扩展描述符表（0x1E5..0x1FA，全部 128×128 指向 S2_DECOMP_BUF_VA=0x030DB300）
-      + 可选合入 6 款 32×26 胶片字模（0x1DF..0x1E4）；
-    - Entry2 尾洞 (entry2_pack_va)：u32 指针表 + 各款独立 LZ77 压缩流（22 款合计仅 ~9.9 KiB）；
+    """构建 S3 全套复古胶卷 + 实时曝光字模资源：
+    - SEG0_TAIL_CAVE：扩展描述符表（0x1E5..0x1FA 胶卷底图 + 0x1FB..0x211 23 个静态 11px 曝光字模
+      + 可选合入 6 款 32×26 胶片字模 0x1DF..0x1E4）+ 静态 1bpp 位图；
+    - Entry2 尾洞 (entry2_pack_va)：u32 指针表 + 各款独立 LZ77 压缩流（22 款合计 ~10 KiB）；
     - SEG2_TAIL_CAVE：仅静态写入 84 B 基准模板 (S2_BASE_TPL_VA)，后续 2,048 B 解压缓冲保持全零；
-    - SEG1_RO_CAVE：25 B MODE->slot_idx 查表（无效 MODE 与 20 档下的 FC/P4 填 0xFF）。
+    - SEG1_RO_CAVE：28 B MODE->slot_idx 查表 + 256 B 曝光字符查表。
     """
     specs = active_vintage_specs(film_count)
     film_specs_32 = top_lcd.selected_films(films_for_32x26) if films_for_32x26 else []
     first_glyph = top_lcd.FIRST_GLYPH if film_specs_32 else FIRST_CLASSIC_GLYPH
-    last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
+    if with_exposure_bar:
+        last_glyph = FIRST_EXP_GLYPH + len(assets.EXPOSURE_FONT_SPECS) - 1
+    else:
+        last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
     slot_count = last_glyph - first_glyph + 1
 
-    # 1. 构建 SEG0_TAIL_CAVE（描述符表 + 可选 32×26 胶片位图）
+    # 1. 构建 SEG0_TAIL_CAVE（描述符表 + 可选 32×26 胶片位图 + 23 个静态曝光字模）
     seg0_tail = bytearray(slot_count * 8)
     desc_bytes = bytearray(slot_count * 8)
 
@@ -428,6 +459,15 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 32, 26, 0, ptr)
         film_meta_32[key] = {"glyph_id": hex(gid), "bitmap_va": hex(ptr)}
 
+    exp_glyph_meta = {}
+    if with_exposure_bar:
+        for idx, (ch, gw, _rows) in enumerate(assets.EXPOSURE_FONT_SPECS):
+            gid = FIRST_EXP_GLYPH + idx
+            _cidx, _cw, gbytes = assets.EXPOSURE_CHAR_MAP[ch]
+            ptr = alloc_seg0_tail(gbytes)
+            struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, gw, assets.EXPOSURE_FONT_HEIGHT, 0, ptr)
+            exp_glyph_meta[ch] = {"glyph_id": hex(gid), "w": gw, "h": assets.EXPOSURE_FONT_HEIGHT, "bitmap_va": hex(ptr)}
+
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
     mode_to_slot = bytearray([0xFF] * 25)
     ptr_table_size = len(specs) * 4
@@ -439,12 +479,12 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 128, 128, 0, S2_DECOMP_BUF_VA)
         mode_to_slot[mode_id] = slot_idx
 
-        raw_bmp = assets.render_vintage_film_bitmap(mode_id)
+        raw_bmp = assets.render_vintage_film_bitmap(mode_id, with_exposure_bar=with_exposure_bar)
         comp = fb_lz.lz_compress(raw_bmp)
         # 往返强校验，确保任意一张的压缩流在运行时都 100% 比特级可还原
         dec, end_i = fb_lz.lz_decompress(comp, 0)
         if dec != raw_bmp or end_i != len(comp):
-            raise ValueError(f"S2 胶片 {key} (MODE {mode_id}) LZ77 往返校验失败")
+            raise ValueError(f"S3 胶片 {key} (MODE {mode_id}) LZ77 往返校验失败")
         stream_va = entry2_pack_va + len(compressed_blob)
         struct.pack_into("<I", compressed_blob, slot_idx * 4, stream_va)
         compressed_blob.extend(comp)
@@ -487,6 +527,7 @@ def build_s2_vintage_bundle(
 
     # 25 B 查表补齐至 28 B (4 字节对齐)
     mode_map_blob = bytes(mode_to_slot) + b"\xFF\xFF\xFF"
+    char_tables_blob = build_s3_char_tables() if with_exposure_bar else b""
 
     return {
         "lookup_code": lookup_code,
@@ -497,14 +538,18 @@ def build_s2_vintage_bundle(
         "seg2_tail_blob": bytes(base_tpl),
         "entry2_pack_blob": bytes(compressed_blob),
         "mode_map_blob": mode_map_blob,
+        "char_tables_blob": char_tables_blob,
         "meta": {
-            "stage": "S2-vintage-mvp",
+            "stage": "S3-vintage-exposure" if with_exposure_bar else "S2-vintage-mvp",
             "mode": "vintage" if dynamic_toggle else "vintage-always",
-            "dynamic_toggle_by_film_slot": dynamic_toggle,
+            "menu_switch_item_id": hex(CLASSIC_LCD_ITEM_ID) if dynamic_toggle else None,
+            "menu_switch_nvram_va": hex(CLASSIC_LCD_NVRAM_VA) if dynamic_toggle else None,
+            "exposure_overlay": with_exposure_bar,
             "film_count": film_count,
             "descriptor_va": hex(SEG0_TAIL_START),
             "first_glyph": hex(first_glyph),
             "last_glyph": hex(last_glyph),
+            "first_exp_glyph": hex(FIRST_EXP_GLYPH) if with_exposure_bar else None,
             "decomp_buf_va": hex(S2_DECOMP_BUF_VA),
             "last_tag_va": hex(S2_LAST_TAG_VA),
             "base_tpl_va": hex(S2_BASE_TPL_VA),
@@ -514,13 +559,18 @@ def build_s2_vintage_bundle(
             "lookup_code_bytes": len(lookup_code),
             "seg0_tail_bytes": len(seg0_tail),
             "vintage_films": vintage_meta,
+            "exp_glyphs": exp_glyph_meta,
             "merged_32x26_films": film_meta_32,
         },
     }
 
 
-def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int) -> bytes:
-    """仅由 DotLCD 位图消费点调用，按 glyph_id 更新单一 2 KiB 缓存。"""
+def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int, film_count: int = 22) -> bytes:
+    """仅由 DotLCD 位图消费点调用，按 glyph_id 更新单一 2 KiB 缓存。
+
+    严格限定仅对 [FIRST_CLASSIC_GLYPH .. FIRST_CLASSIC_GLYPH + film_count - 1] 执行 LZ77 解压；
+    32×26 胶片字模 (<0x1E5) 与静态 11px 曝光字模 (>=0x1FB) 直接零延迟返回。
+    """
     words: list[int] = []
     labels: dict[str, int] = {}
     fixups: list[tuple[int, str, int]] = []
@@ -541,7 +591,9 @@ def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int) -> bytes:
     emit(0xE92D41F0)                      # push {r4, r5, r6, r7, r8, lr}
     emit(arm.enc_movw(2, FIRST_CLASSIC_GLYPH))
     emit(0xE0504002)                      # subs r4, r0, r2 ; slot_idx
-    branch("done", cond=3)              # 组合包 32×26 字模无需解压
+    branch("done", cond=3)                # bcc  done (< 0x1E5: 32×26 字模跳过)
+    emit(arm.enc_cmp_imm8(4, film_count)) # cmp  r4, #film_count
+    branch("done", cond=2)                # bcs  done (>= 0x1FB: 静态曝光字模跳过)
     load_u32(5, S2_LAST_TAG_VA)
     emit(0xE5956000)                      # ldr r6, [r5]
     emit(arm.enc_add_imm8(7, 4, 1))
@@ -592,8 +644,20 @@ def build_s2_dispatch_hook(
     mode_map_va: int,
     *,
     dynamic_toggle: bool = True,
+    char_tables_va: int | None = None,
+    nvram_switch_va: int = CLASSIC_LCD_NVRAM_VA,
 ) -> tuple[bytes, list[tuple[int, int, int, str]]]:
-    """构建 S2 复古胶卷调度 + 动态开关 + 栈模板入队汇编桩；生产者不写位图。"""
+    """构建 Stage S3 复古胶卷 + 实时快门/光圈/ISO + 独立菜单开关调度汇编桩。
+
+    - 独立菜单开关（dynamic_toggle=True）：读取 Main NVRAM +0xF22 (0=开, 非0=关)，
+      关闭时保持 r0/r1/r2 原封不动 O(1) 尾调用原厂 0x029CD994；
+    - 开启时依次入队：
+      Slot 0: 128×128 复古胶卷底图 (0x1E5 + slot_idx) -> NATIVE_ENQUEUE_VA (0x0265AFFC)
+      Slot 1: 实时快门速度 0x026A6BE0(2) -> 规范化 + 水平居中入队 0x0251E4B4 双缓冲
+      Slot 2: 实时光圈值   0x026A6BE0(3) -> 加 F 前缀 + 水平居中入队 0x0251E4B4 双缓冲
+      Slot 3: 实时 ISO     0x026A6BE0(4) -> 水平居中入队 0x0251E4B4 双缓冲
+      每个曝光槽同时写入 +0x40 ASCII 字符串，原厂双缓冲差分 0x0268F1BC 自动实现零闪烁刷新。
+    """
     words: list[int] = []
     labels: dict[str, int] = {}
     fixups: list[tuple[int, str | int, int, bool]] = []
@@ -613,6 +677,13 @@ def build_s2_dispatch_hook(
 
     mark("entry")
     # --- 快速守卫：仅使用 r3/ip，未命中时保证 r0/r1/r2 原封不动尾调用 0x029CD994 ---
+    # 0. 独立菜单开关检查（Main NVRAM +0x0F22: 0=开, 1=关）
+    if dynamic_toggle:
+        load_u32(3, nvram_switch_va)
+        emit(0xE5D3C000)                  # ldrb ip, [r3]
+        emit(arm.enc_cmp_imm8(12, 0))     # cmp  ip, #0
+        branch(NATIVE_PHOTO_DRAW_VA, cond=1)  # bne  native (开关=关 -> 原厂专业肩屏)
+
     # 1. ui_state == 0
     load_u32(3, 0x02598054)
     emit(0xE5D33062)                      # ldrb r3, [r3, #0x62]
@@ -642,39 +713,196 @@ def build_s2_dispatch_hook(
     emit(0xE92D41F0)                      # push {r4, r5, r6, r7, r8, lr}
     emit(0xE1A0400C)                      # mov  r4, ip            ; r4 = slot_idx
 
-    if dynamic_toggle:
-        # 4. 动态开关：检查原厂副显示屏设置底部 4 槽 (5..8) 是否任一开启了「胶片模拟 (0x14)」
-        emit(arm.enc_mov_imm(5, 5))       # mov  r5, #5
-        mark("slot_loop")
-        emit(0xE1A00005)                  # mov  r0, r5
-        branch(NATIVE_SLOT_GETTER_VA, link=True)  # bl 0x026B2AE0(slot) -> (r0, r1)
-        emit(arm.enc_cmp_imm8(1, 0))      # cmp  r1, #0
-        emit(0x03500014)                  # cmpeq r0, #0x14
-        branch("render_vintage", cond=0)  # beq  render_vintage
-        emit(arm.enc_add_imm8(5, 5, 1))   # add  r5, r5, #1
-        emit(arm.enc_cmp_imm8(5, 8))      # cmp  r5, #8
-        branch("slot_loop", cond=9)       # bls  slot_loop
-        # 用户已关闭副屏「胶片模拟」-> 恢复现场并重置 r0=r1=r2=0 尾调用原厂专业肩屏！
-        emit(0xE8BD41F0)                  # pop  {r4, r5, r6, r7, r8, lr}
-        emit(arm.enc_mov_imm(0, 0))
-        emit(arm.enc_mov_imm(1, 0))
-        emit(arm.enc_mov_imm(2, 0))
-        branch(NATIVE_PHOTO_DRAW_VA)      # b    0x029CD994
-
-    # 拷贝 84 B 基准模板至栈，仅提交唯一 glyph_id，缓存由 DotLCD 消费者独占。
-    mark("render_vintage")
+    # Slot 0：拷贝 84 B 基准模板至栈，提交复古胶卷底图 glyph_id（缓存由 DotLCD 消费者独占）
     emit(arm.enc_sub_imm8(13, 13, 88))    # sub  sp, sp, #88 (8 B 对齐)
     emit(0xE1A0000D)                      # mov  r0, sp
     load_u32(1, S2_BASE_TPL_VA)
     emit(arm.enc_mov_imm(2, TEMPLATE_SIZE))
     branch(NATIVE_MEMCPY_VA, link=True)   # bl   memcpy(sp, S2_BASE_TPL_VA, 84)
     emit(arm.enc_movw(3, FIRST_CLASSIC_GLYPH))
-    emit(0xE0833004)                      # add  r3, r3, r4         ; glyph_id = 0x1E5 + slot_idx
+    emit(0xE0833004)                      # add  r3, r3, r4        ; glyph_id = 0x1E5 + slot_idx
     emit(0xE58D3004)                      # str  r3, [sp, #4]
     emit(0xE1A0000D)                      # mov  r0, sp
     branch(NATIVE_ENQUEUE_VA, link=True)  # bl   0x0265AFFC(sp)
+
+    if char_tables_va is not None:
+        # --- Slot 1：实时快门速度 0x026A6BE0(2) -> 规范化 (纯数字补 "1/") -> 入队左栏 ---
+        emit(arm.enc_mov_imm(0, 2))
+        branch(NATIVE_EXP_FORMAT_VA, link=True)   # r0 = raw shutter str
+        emit(arm.enc_mov_imm(1, 0))               # r1 = len
+        emit(arm.enc_mov_imm(2, 1))               # r2 = all_num_or_dot (1=true)
+        mark("sh_scan")
+        emit(0xE7D03001)                          # ldrb r3, [r0, r1]
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("sh_scan_done", cond=0)            # beq  sh_scan_done
+        emit(arm.enc_cmp_imm8(3, ord(".")))
+        branch("sh_scan_next", cond=0)            # beq  sh_scan_next
+        emit(arm.enc_sub_imm8(12, 3, ord("0")))   # sub  ip, r3, #'0'
+        emit(arm.enc_cmp_imm8(12, 9))
+        emit(0x83A02000)                          # movhi r2, #0
+        mark("sh_scan_next")
+        emit(arm.enc_add_imm8(1, 1, 1))
+        emit(arm.enc_cmp_imm8(1, 8))
+        branch("sh_scan", cond=3)                 # blo  sh_scan
+        mark("sh_scan_done")
+        emit(arm.enc_cmp_imm8(1, 0))
+        branch("sh_empty", cond=0)                # beq  sh_empty
+        emit(0xE1A0500D)                          # mov  r5, sp (dst)
+        emit(arm.enc_mov_imm(6, 8))               # r6 = max_copy
+        emit(arm.enc_cmp_imm8(2, 0))
+        branch("sh_copy", cond=0)                 # beq  sh_copy (非纯数字，不加 "1/")
+        emit(arm.enc_mov_imm(3, ord("1")))
+        emit(0xE4C53001)                          # strb r3, [r5], #1
+        emit(arm.enc_mov_imm(3, ord("/")))
+        emit(0xE4C53001)                          # strb r3, [r5], #1
+        emit(arm.enc_sub_imm8(6, 6, 2))           # max_copy = 6
+        mark("sh_copy")
+        emit(0xE1A01005)                          # mov  r1, r5
+        emit(0xE1A02006)                          # mov  r2, r6
+        branch("copy_trunc", link=True)
+        branch("sh_enq")
+        mark("sh_empty")
+        load_u32(3, 0x2D2D2D2D)                   # "----"
+        emit(0xE58D3000)                          # str  r3, [sp, #0]
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5CD3004)                          # strb r3, [sp, #4]
+        mark("sh_enq")
+        emit(0xE1A0000D)                          # mov  r0, sp
+        emit(arm.enc_mov_imm(1, assets.EXP_BOX_SHUTTER[0]))
+        emit(arm.enc_mov_imm(2, assets.EXP_BOX_SHUTTER[1]))
+        emit(arm.enc_mov_imm(3, assets.EXP_TEXT_Y))
+        branch("enqueue_exp_text", link=True)
+
+        # --- Slot 2：实时光圈值 0x026A6BE0(3) -> 加 'F' 前缀 -> 入队中栏 ---
+        emit(arm.enc_mov_imm(0, 3))
+        branch(NATIVE_EXP_FORMAT_VA, link=True)   # r0 = raw aperture str
+        emit(arm.enc_mov_imm(3, ord("F")))
+        emit(0xE5CD3000)                          # strb r3, [sp, #0]
+        emit(0xE5D03000)                          # ldrb r3, [r0, #0]
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("ap_empty", cond=0)
+        emit(arm.enc_add_imm8(1, 13, 1))          # add  r1, sp, #1
+        emit(arm.enc_mov_imm(2, 5))               # max 5 chars -> total <= 6
+        branch("copy_trunc", link=True)
+        branch("ap_enq")
+        mark("ap_empty")
+        load_u32(3, 0x002D2D2D)                   # "---\0"
+        emit(0xE5CD3001)                          # strb '-', [sp, #1]
+        emit(0xE5CD3002)                          # strb '-', [sp, #2]
+        emit(0xE5CD3003)                          # strb '-', [sp, #3]
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5CD3004)                          # strb 0,   [sp, #4]
+        mark("ap_enq")
+        emit(0xE1A0000D)                          # mov  r0, sp
+        emit(arm.enc_mov_imm(1, assets.EXP_BOX_APERTURE[0]))
+        emit(arm.enc_mov_imm(2, assets.EXP_BOX_APERTURE[1]))
+        emit(arm.enc_mov_imm(3, assets.EXP_TEXT_Y))
+        branch("enqueue_exp_text", link=True)
+
+        # --- Slot 3：实时 ISO 0x026A6BE0(4) -> 入队右栏 ---
+        emit(arm.enc_mov_imm(0, 4))
+        branch(NATIVE_EXP_FORMAT_VA, link=True)   # r0 = raw iso str
+        emit(0xE5D03000)                          # ldrb r3, [r0, #0]
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("iso_empty", cond=0)
+        emit(0xE1A0100D)                          # mov  r1, sp
+        emit(arm.enc_mov_imm(2, 6))               # max 6 chars
+        branch("copy_trunc", link=True)
+        branch("iso_enq")
+        mark("iso_empty")
+        load_u32(3, 0x2D2D2D2D)                   # "----"
+        emit(0xE58D3000)
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5CD3004)
+        mark("iso_enq")
+        emit(0xE1A0000D)                          # mov  r0, sp
+        emit(arm.enc_mov_imm(1, assets.EXP_BOX_ISO[0]))
+        emit(arm.enc_mov_imm(2, assets.EXP_BOX_ISO[1]))
+        emit(arm.enc_mov_imm(3, assets.EXP_TEXT_Y))
+        branch("enqueue_exp_text", link=True)
+
     emit(arm.enc_add_imm8(13, 13, 88))    # add  sp, sp, #88
     emit(0xE8BD81F0)                      # pop  {r4, r5, r6, r7, r8, pc}
+
+    if char_tables_va is not None:
+        # 内部短辅助：copy_trunc(r0=src, r1=dst, r2=max_len) -> 零结尾截断拷贝
+        mark("copy_trunc")
+        emit(arm.enc_cmp_imm8(2, 0))
+        branch("ct_term", cond=0)
+        mark("ct_loop")
+        emit(0xE4D03001)                  # ldrb r3, [r0], #1
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("ct_term", cond=0)
+        emit(0xE4C13001)                  # strb r3, [r1], #1
+        emit(0xE2522001)                  # subs r2, r2, #1
+        branch("ct_loop", cond=1)
+        mark("ct_term")
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5C13000)                  # strb r3, [r1]
+        emit(0xE12FFF1E)                  # bx   lr
+
+        # 内部核心子函数：enqueue_exp_text(r0=ascii, r1=box_x, r2=box_w, r3=y)
+        # 严格镜像原厂 0x0265BF90 写双缓冲 0x0251E4B4 (curr[count] @ +0xB80, stride 0x5C)
+        mark("enqueue_exp_text")
+        emit(0xE92D47F0)                  # push {r4, r5, r6, r7, r8, r9, r10, lr} (32 B 对齐)
+        emit(0xE1A04000)                  # mov  r4, r0  ; ascii_ptr
+        emit(0xE1A05001)                  # mov  r5, r1  ; box_x
+        emit(0xE1A06002)                  # mov  r6, r2  ; box_w
+        emit(0xE1A07003)                  # mov  r7, r3  ; y
+        load_u32(8, DOTLCD_DOUBLE_BUF_VA)
+        emit(0xE5D89001)                  # ldrb r9, [r8, #1] ; count
+        emit(arm.enc_cmp_imm8(9, 0x1F))
+        branch("eq_ret", cond=8)          # bhi  eq_ret (队列已满 32 保护)
+        emit(arm.enc_mov_imm(0, 0x5C))
+        emit(0xE0010099)                  # mul  r1, r9, r0   ; count * 0x5C
+        emit(0xE088A001)                  # add  r10, r8, r1
+        emit(arm.enc_movw(0, 0xB80))
+        emit(0xE08AA000)                  # add  r10, r10, r0 ; r10 = slot_ptr = 0x0251F034 + count*0x5C
+
+        # 清零整个槽位 [r10+0x04 .. r10+0x5F] (23 x u32 = 92 B)
+        emit(arm.enc_add_imm8(0, 10, 4))
+        emit(arm.enc_mov_imm(1, 0))
+        emit(arm.enc_mov_imm(2, 23))
+        mark("eq_clr")
+        emit(0xE4801004)                  # str  r1, [r0], #4
+        emit(0xE2522001)                  # subs r2, r2, #1
+        branch("eq_clr", cond=1)
+
+        # 遍历 ASCII 串（最多 12 字符），映射 glyph_id、累计总宽并同步写入 +0x40 差分串
+        load_u32(0, char_tables_va)       # r0 = char_tables (0..127 gid_off, 128..255 width)
+        emit(arm.enc_mov_imm(1, 0))       # r1 = total_w
+        emit(arm.enc_mov_imm(2, 0))       # r2 = idx
+        emit(arm.enc_movw(12, FIRST_EXP_GLYPH))
+        mark("eq_loop")
+        emit(0xE7D43002)                  # ldrb r3, [r4, r2]
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("eq_loop_done", cond=0)
+        emit(arm.enc_cmp_imm8(3, 0x7F))
+        emit(0x83A03020)                  # movhi r3, #0x20 (非 ASCII 安全回退空格)
+        emit(arm.enc_add_imm8(14, 10, 0x40))  # add lr, r10, #0x40
+        emit(0xE7CE3002)                  # strb r3, [lr, r2] ; 写差分 ASCII 串
+        emit(0xE7D0E003)                  # ldrb lr, [r0, r3] ; gid_off
+        emit(0xE08CE00E)                  # add  lr, ip, lr   ; glyph_id = FIRST_EXP_GLYPH + gid_off
+        emit(arm.enc_add_imm8(3, 3, 128)) # r3 += 128 -> width 表偏移
+        emit(0xE7D03003)                  # ldrb r3, [r0, r3] ; char_w
+        emit(0xE0811003)                  # add  r1, r1, r3   ; total_w += char_w
+        emit(arm.enc_add_imm8(3, 10, 0x0C))   # add r3, r10, #0x0C
+        emit(0xE783E102)                  # str  lr, [r3, r2, lsl #2] ; 写 u32 glyph_id
+        emit(arm.enc_add_imm8(2, 2, 1))
+        emit(arm.enc_cmp_imm8(2, 12))
+        branch("eq_loop", cond=3)         # blo  eq_loop
+        mark("eq_loop_done")
+
+        # 水平居中：若 total_w < box_w 则 x = box_x + ((box_w - total_w) >> 1)
+        emit(0xE1510006)                  # cmp   r1, r6
+        emit(0x30462001)                  # sublo r2, r6, r1
+        emit(0x308550A2)                  # addlo r5, r5, r2, lsr #1
+        emit(0xE1CA50B8)                  # strh  r5, [r10, #8]  ; x
+        emit(0xE1CA70BA)                  # strh  r7, [r10, #10] ; y
+        emit(arm.enc_add_imm8(9, 9, 1))
+        emit(0xE5C89001)                  # strb  r9, [r8, #1]   ; count++
+        mark("eq_ret")
+        emit(0xE8BD87F0)                  # pop   {r4, r5, r6, r7, r8, r9, r10, pc}
 
     for idx, target, cond, link in fixups:
         dst = labels[target] if isinstance(target, str) else target
@@ -682,5 +910,5 @@ def build_s2_dispatch_hook(
 
     return struct.pack(f"<{len(words)}I", *words), [
         (DISPATCH_CALL_VA, DISPATCH_ORIG_WORD, arm.enc_b(DISPATCH_CALL_VA, labels["entry"], link=True),
-         "Classic DotLCD S2 vintage dispatch hook")
+         "Classic DotLCD S3 vintage+exposure dispatch hook")
     ]

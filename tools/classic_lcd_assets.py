@@ -92,6 +92,351 @@ FONT_5X7: dict[str, tuple[str, ...]] = {
     " ": ("00000", "00000", "00000", "00000", "00000", "00000", "00000"),
 }
 
+# 超精致 3×5 微型像素字库（用于底部数据背三栏小标题：SHUTTER / F-NO / ISO）
+FONT_3X5: dict[str, tuple[str, ...]] = {
+    "A": ("010", "101", "111", "101", "101"),
+    "E": ("111", "100", "110", "100", "111"),
+    "F": ("111", "100", "110", "100", "100"),
+    "H": ("101", "101", "111", "101", "101"),
+    "I": ("111", "010", "010", "010", "111"),
+    "N": ("101", "111", "111", "101", "101"),
+    "O": ("010", "101", "101", "101", "010"),
+    "P": ("110", "101", "110", "100", "100"),
+    "R": ("110", "101", "110", "101", "101"),
+    "S": ("011", "100", "010", "001", "110"),
+    "T": ("111", "010", "010", "010", "010"),
+    "U": ("101", "101", "101", "101", "111"),
+    "-": ("000", "000", "111", "000", "000"),
+    " ": ("000", "000", "000", "000", "000"),
+}
+
+# Stage S3 复古数据背实时曝光 11px 高清晰加粗像素字库（w <= 8 -> 每行 1 字节，共 11 B/字模）
+# 严格覆盖原厂 0x026A6BE0(2/3/4) 全部可能输出字符：0-9 . / " ' - F B U L A T O 空格
+# 顺序固定：索引 0..21 对应 glyph_id FIRST_EXP_GLYPH + idx
+EXPOSURE_FONT_SPECS: tuple[tuple[str, int, tuple[str, ...]], ...] = (
+    ("0", 6, (
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+    )),
+    ("1", 6, (
+        "001100",
+        "011100",
+        "111100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "111110",
+    )),
+    ("2", 6, (
+        "011100",
+        "110110",
+        "100110",
+        "000110",
+        "001100",
+        "011000",
+        "110000",
+        "110000",
+        "110000",
+        "111110",
+        "111110",
+    )),
+    ("3", 6, (
+        "011100",
+        "110110",
+        "000110",
+        "000110",
+        "011100",
+        "011100",
+        "000110",
+        "000110",
+        "000110",
+        "110110",
+        "011100",
+    )),
+    ("4", 6, (
+        "000110",
+        "001110",
+        "011110",
+        "110110",
+        "110110",
+        "111110",
+        "111110",
+        "000110",
+        "000110",
+        "000110",
+        "000110",
+    )),
+    ("5", 6, (
+        "111110",
+        "111110",
+        "110000",
+        "110000",
+        "111100",
+        "000110",
+        "000110",
+        "000110",
+        "000110",
+        "110110",
+        "011100",
+    )),
+    ("6", 6, (
+        "011100",
+        "110110",
+        "110000",
+        "110000",
+        "111100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+    )),
+    ("7", 6, (
+        "111110",
+        "111110",
+        "000110",
+        "000110",
+        "001100",
+        "001100",
+        "011000",
+        "011000",
+        "011000",
+        "011000",
+        "011000",
+    )),
+    ("8", 6, (
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+    )),
+    ("9", 6, (
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011110",
+        "000110",
+        "000110",
+        "000110",
+        "110110",
+        "011100",
+    )),
+    (".", 3, (
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "110",
+        "110",
+        "110",
+    )),
+    ("/", 5, (
+        "00010",
+        "00010",
+        "00110",
+        "00100",
+        "00100",
+        "01100",
+        "01000",
+        "01000",
+        "11000",
+        "10000",
+        "10000",
+    )),
+    ('"', 5, (
+        "10100",
+        "10100",
+        "10100",
+        "10100",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+    )),
+    ("'", 3, (
+        "110",
+        "110",
+        "100",
+        "100",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+        "000",
+    )),
+    ("-", 5, (
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+        "11110",
+        "11110",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+    )),
+    ("F", 6, (
+        "111110",
+        "111110",
+        "110000",
+        "110000",
+        "111100",
+        "111100",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+    )),
+    ("B", 6, (
+        "111100",
+        "110110",
+        "110110",
+        "110110",
+        "111100",
+        "111100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "111100",
+    )),
+    ("U", 6, (
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+    )),
+    ("L", 6, (
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "110000",
+        "111110",
+        "111110",
+    )),
+    ("A", 6, (
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "111110",
+        "111110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+    )),
+    ("T", 6, (
+        "111110",
+        "111110",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+        "001100",
+    )),
+    ("O", 6, (
+        "011100",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "110110",
+        "011100",
+    )),
+    (" ", 4, (
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+        "0000",
+    )),
+)
+
+EXPOSURE_FONT_HEIGHT = 11
+EXPOSURE_CHAR_MAP: dict[str, tuple[int, int, bytes]] = {}
+for _idx, (_ch, _w, _rows) in enumerate(EXPOSURE_FONT_SPECS):
+    assert len(_rows) == EXPOSURE_FONT_HEIGHT and all(len(r) == _w for r in _rows)
+    _b = bytearray(EXPOSURE_FONT_HEIGHT)
+    for _ry, _row in enumerate(_rows):
+        _byte = 0
+        for _rx, _bit in enumerate(_row):
+            if _bit == "1":
+                _byte |= 1 << (7 - _rx)
+        _b[_ry] = _byte
+    EXPOSURE_CHAR_MAP[_ch] = (_idx, _w, bytes(_b))
+
+# Stage S3 统一曝光数据背三栏几何坐标（全 22 款严格对齐）
+EXP_BAR_Y0 = 84
+EXP_BAR_Y1 = 114
+EXP_TEXT_Y = 98
+# (左边界, 宽度) —— 快门 / 光圈 / ISO
+EXP_BOX_SHUTTER = (5, 48)    # x=5..52, center=29
+EXP_BOX_APERTURE = (56, 28)  # x=56..83, center=70
+EXP_BOX_ISO = (87, 37)       # x=87..123, center=105
+
 
 class Canvas1bpp:
     """128×128 1bpp 单色像素画布（1 = 前景深色墨水，0 = 浅底色）。"""
@@ -179,6 +524,19 @@ class Canvas1bpp:
         x0 = cx0 + (cx1 - cx0 - tw) // 2
         self.draw_text(text, x0, y0, scale=scale, gap=gap, val=val, bold=bold)
 
+    def draw_text_3x5_centered(self, text: str, cx0: int, cx1: int, y0: int, *, val: int = 1) -> None:
+        if not text:
+            return
+        tw = len(text) * 4 - 1
+        cx = cx0 + (cx1 - cx0 - tw) // 2
+        for ch in text:
+            glyph = FONT_3X5.get(ch.upper(), FONT_3X5[" "])
+            for gy, row in enumerate(glyph):
+                for gx, bit in enumerate(row):
+                    if bit == "1":
+                        self.set(cx + gx, y0 + gy, val)
+            cx += 4
+
     def to_1bpp(self) -> bytes:
         stride = (self.w + 7) // 8
         out = bytearray(stride * self.h)
@@ -189,25 +547,57 @@ class Canvas1bpp:
         return bytes(out)
 
 
-def _draw_sprockets_top_bottom(cv: Canvas1bpp, *, dark_band: bool = True, count: int = 7) -> None:
-    """绘制顶部与底部 35mm 复古胶片齿孔带。"""
+def _draw_sprockets_top_bottom(
+    cv: Canvas1bpp,
+    *,
+    dark_band: bool = True,
+    count: int = 7,
+    band_h: int = 15,
+) -> None:
+    """绘制顶部与底部 35mm 复古胶片齿孔带（支持 15px 标准带与 12px 紧凑带）。"""
     fg = 1 if dark_band else 0
     hole = 0 if dark_band else 1
-    cv.fill_rect(0, 0, 128, 15, fg)
-    cv.fill_rect(0, 113, 128, 128, fg)
+    cv.fill_rect(0, 0, 128, band_h, fg)
+    cv.fill_rect(0, 128 - band_h, 128, 128, fg)
     # 齿孔间距均匀分布
     step = 18
     start_x = (128 - (count * step - 8)) // 2
+    htop = 2 if band_h <= 12 else 3
+    hbot = band_h - htop
+    btop = 128 - band_h + htop
+    bbot = 128 - htop
     for i in range(count):
         hx = start_x + i * step
-        cv.fill_rect(hx, 3, hx + 10, 12, hole)
-        cv.fill_rect(hx, 116, hx + 10, 125, hole)
+        cv.fill_rect(hx, htop, hx + 10, hbot, hole)
+        cv.fill_rect(hx, btop, hx + 10, bbot, hole)
         # 齿孔四角圆化 1px
-        for rx, ry in ((hx, 3), (hx + 9, 3), (hx, 11), (hx + 9, 11),
-                       (hx, 116), (hx + 9, 116), (hx, 124), (hx + 9, 124)):
+        for rx, ry in ((hx, htop), (hx + 9, htop), (hx, hbot - 1), (hx + 9, hbot - 1),
+                       (hx, btop), (hx + 9, btop), (hx, bbot - 1), (hx + 9, bbot - 1)):
             cv.set(rx, ry, fg)
-    cv.hline(0, 128, 15, 1)
-    cv.hline(0, 128, 112, 1)
+    cv.hline(0, 128, band_h, 1)
+    cv.hline(0, 128, 127 - band_h, 1)
+
+
+def _draw_exposure_data_bar(cv: Canvas1bpp) -> None:
+    """绘制 Stage S3 统一复古数据背三栏曝光仪表盘（y=84..114，全 22 款像素坐标完全对齐）。
+
+    实时数值区 (y=94..113) 始终留纯白底 (0)，确保动态叠加的 11px 黑字在 22 款胶片、
+    普通模式与背光/黑底反色模式下均保持极高反差与零错配。
+    """
+    # 外框与底色清白
+    cv.fill_rect(2, EXP_BAR_Y0, 126, EXP_BAR_Y1 + 1, 0)
+    cv.rect(2, EXP_BAR_Y0, 126, EXP_BAR_Y1 + 1, 1, thick=1)
+    # 顶部三栏深色标题带 (y=85..93)
+    cv.fill_rect(3, EXP_BAR_Y0 + 1, 125, EXP_BAR_Y0 + 10, 1)
+    # 标题带白字（SHUTTER / F-STOP / ISO）+ 白细竖分割线
+    cv.draw_text_3x5_centered("SHUTTER", 4, 54, EXP_BAR_Y0 + 3, val=0)
+    cv.draw_text_3x5_centered("F-STOP", 55, 85, EXP_BAR_Y0 + 3, val=0)
+    cv.draw_text_3x5_centered("ISO", 86, 124, EXP_BAR_Y0 + 3, val=0)
+    cv.vline(54, EXP_BAR_Y0 + 1, EXP_BAR_Y0 + 10, 0)
+    cv.vline(85, EXP_BAR_Y0 + 1, EXP_BAR_Y0 + 10, 0)
+    # 数值区竖分割线 (y=94..113)
+    cv.vline(54, EXP_BAR_Y0 + 10, EXP_BAR_Y1, 1)
+    cv.vline(85, EXP_BAR_Y0 + 10, EXP_BAR_Y1, 1)
 
 
 def _draw_cinema_sprockets_sides(cv: Canvas1bpp, *, dark_bg: bool = False) -> None:
@@ -254,8 +644,12 @@ def _draw_pattern_zone(cv: Canvas1bpp, x0: int, y0: int, x1: int, y1: int, patte
                 cv.set(x, y, val)
 
 
-def render_vintage_film_bitmap(mode_id: int) -> bytes:
-    """渲染指定 MODE ID 的 128×128 1bpp 原创复古胶卷盒标签。"""
+def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True) -> bytes:
+    """渲染指定 MODE ID 的 128×128 1bpp 原创复古胶卷盒标签。
+
+    with_exposure_bar=True（Stage S3 默认）：保留复古胶片齿孔与每款招牌大字主视觉，
+    底部 y=84..114 统一为三栏复古数据背曝光槽（SHUTTER | F-NO | ISO），供实时叠加。
+    """
     spec_map = {s[1]: s for s in VINTAGE_FILM_SPECS}
     if mode_id not in spec_map:
         raise ValueError(f"不支持的复古肩屏胶片 MODE ID: {mode_id}")
@@ -263,7 +657,159 @@ def render_vintage_film_bitmap(mode_id: int) -> bytes:
 
     cv = Canvas1bpp(128, 128, fill=0)
 
-    # ---- 分家族精细排版（优先保证阳光反射与背光下高对比度可读） ----
+    if with_exposure_bar:
+        # ---- Stage S3 构图：12px 上下齿孔 + y=13..82 复古胶卷盒主视觉 + y=84..114 实时曝光三栏 ----
+        if style in ("cinema_perf", "cinema_dark"):
+            dark = style == "cinema_dark"
+            _draw_sprockets_top_bottom(cv, dark_band=True, count=7, band_h=12)
+            # 上部电影场记板宽银幕构图（左右紧凑小齿孔 10px + 中央宽幅片名）
+            if dark:
+                cv.fill_rect(0, 13, 128, 84, 1)
+            cv.fill_rect(0, 13, 12, 84, 1)
+            cv.fill_rect(116, 13, 128, 84, 1)
+            for i in range(4):
+                hy = 17 + i * 17
+                cv.fill_rect(2, hy, 10, hy + 9, 0)
+                cv.fill_rect(118, hy, 126, hy + 9, 0)
+            fg = 0 if dark else 1
+            bg = 1 if dark else 0
+            cv.rect(14, 14, 114, 83, fg, thick=2)
+            cv.fill_rect(16, 16, 112, 29, fg)
+            cv.draw_text_centered(sub_title, 16, 112, 19, scale=1, val=bg)
+            sc = 4 if len(big_code) <= 3 else 3
+            ty = 32 + (40 - 7 * sc) // 2
+            cv.draw_text_centered(big_code, 16, 112, ty, scale=sc, gap=3, val=fg, bold=True)
+            _draw_pattern_zone(cv, 17, 73, 111, 80, "diag" if not dark else "hlines", val=fg)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        if style in ("acros_dark", "acros_flt"):
+            cv.fill_rect(0, 13, 128, 84, 1)
+            _draw_sprockets_top_bottom(cv, dark_band=True, count=7, band_h=12)
+            _draw_pattern_zone(cv, 2, 14, 126, 83, "grain", val=0)
+            cv.fill_rect(5, 15, 123, 82, 1)
+            cv.rect(5, 15, 123, 82, 0, thick=2)
+            cv.fill_rect(7, 17, 121, 30, 0)
+            cv.draw_text("B&W FILM", 11, 20, scale=1, val=1)
+            cv.draw_text(tag_right, 117 - cv.text_width(tag_right, scale=1), 20, scale=1, val=1)
+            sc = 4 if len(big_code) <= 4 else 3
+            ty = 33 + (37 - 7 * sc) // 2
+            cv.draw_text_centered(big_code, 7, 121, ty, scale=sc, gap=2 if sc == 3 else 3, val=0, bold=True)
+            cv.draw_text_centered(sub_title, 9, 119, 71, scale=1, val=0)
+            if style == "acros_flt":
+                for i in range(3):
+                    cv.fill_rect(10 + i * 5, 73, 13 + i * 5, 76, 0)
+                    cv.fill_rect(115 - i * 5, 73, 118 - i * 5, 76, 0)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        if style == "classic_neg":
+            _draw_sprockets_top_bottom(cv, dark_band=True, count=7, band_h=12)
+            cv.rect(2, 14, 126, 83, 1, thick=2)
+            # 左侧经典黑条 400 竖标
+            cv.fill_rect(4, 16, 30, 81, 1)
+            cv.draw_text("4", 12, 20, scale=2, val=0, bold=True)
+            cv.draw_text("0", 12, 41, scale=2, val=0, bold=True)
+            cv.draw_text("0", 12, 62, scale=2, val=0, bold=True)
+            # 右上斜纹装饰带 + 超大 NC 粗体 + 底部经典黑条
+            _draw_pattern_zone(cv, 32, 16, 124, 24, "diag", val=1)
+            cv.hline(30, 124, 24, 1)
+            cv.draw_text_centered("NC", 32, 124, 29, scale=5, gap=5, val=1, bold=True)
+            cv.fill_rect(32, 69, 124, 81, 1)
+            cv.draw_text_centered("CLASSIC NEG", 32, 124, 72, scale=1, val=0)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        if style == "portra_400":
+            _draw_sprockets_top_bottom(cv, dark_band=False, count=7, band_h=12)
+            cv.rect(2, 14, 126, 83, 1, thick=2)
+            # 顶栏黑底 PORTRAIT + 白框 400（保留用户最喜欢的真机实拍风格！）
+            cv.fill_rect(4, 16, 124, 30, 1)
+            cv.draw_text("PORTRAIT", 10, 20, scale=1, val=0)
+            cv.fill_rect(86, 18, 120, 28, 0)
+            cv.draw_text_centered("400", 86, 120, 20, scale=1, val=1)
+            # 中央点阵底 + 白框大号 P400
+            _draw_pattern_zone(cv, 5, 32, 123, 81, "dots", val=1)
+            cv.fill_rect(10, 36, 118, 76, 0)
+            cv.rect(10, 36, 118, 76, 1, thick=1)
+            cv.draw_text_centered("P400", 10, 118, 45, scale=3, gap=3, val=1, bold=True)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        if style in ("invert_full", "invert_flt"):
+            _draw_sprockets_top_bottom(cv, dark_band=True, count=7, band_h=12)
+            cv.rect(2, 14, 126, 83, 1, thick=2)
+            cv.fill_rect(5, 17, 123, 66, 1)
+            sc = 4 if len(big_code) <= 3 else 3
+            ty = 18 + (47 - 7 * sc) // 2
+            cv.draw_text_centered(big_code, 5, 123, ty, scale=sc, gap=3, val=0, bold=True)
+            if style == "invert_flt":
+                cv.draw_text_centered(sub_title, 4, 124, 71, scale=1, val=1)
+            else:
+                cv.draw_text_centered("B&W MONOCHROME", 4, 124, 71, scale=1, val=1)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        # 其余彩色正片 / 专业负片 / 特色负片（保留专属几何纹理 + 招牌大字）
+        dark_band = style in ("bold_bars", "band_split", "step_frame", "ace_prism", "grid_bold")
+        _draw_sprockets_top_bottom(cv, dark_band=dark_band, count=7, band_h=12)
+        cv.rect(2, 14, 126, 83, 1, thick=2)
+        cv.fill_rect(4, 16, 124, 29, 1)
+        cv.draw_text(key[:8], 9, 19, scale=1, val=0)
+        cv.fill_rect(86, 18, 122, 27, 0)
+        cv.draw_text_centered(tag_right, 86, 122, 19, scale=1, val=1)
+
+        tex_map = {
+            "stripe_diag": "diag",
+            "dots_soft":   "dots",
+            "bold_bars":   "bars",
+            "vintage_dbl": "checker",
+            "grid_fine":   "grid",
+            "grid_bold":   "bars",
+            "band_split":  "hlines",
+            "step_frame":  "checker",
+            "ace_prism":   "prism",
+            "color_100":   "diag",
+        }
+        _draw_pattern_zone(cv, 5, 30, 123, 37, tex_map.get(style, "diag"), val=1)
+        cv.hline(4, 124, 37, 1)
+
+        if style in ("band_split", "grid_bold"):
+            cv.fill_rect(4, 38, 16, 81, 1)
+            cv.fill_rect(112, 38, 124, 81, 1)
+        elif style == "ace_prism":
+            for d in range(8):
+                cv.hline(5, 5 + (8 - d), 39 + d, 1)
+                cv.hline(123 - (8 - d), 123, 39 + d, 1)
+        elif style == "step_frame":
+            cv.rect(7, 40, 121, 79, 1, thick=1)
+        elif style == "vintage_dbl":
+            cv.hline(7, 121, 40, 1, step=2)
+            cv.hline(7, 121, 79, 1, step=2)
+
+        if len(big_code) <= 2:
+            sc, gap = 5, 6
+        elif len(big_code) == 3:
+            sc, gap = 4, 4
+        elif len(big_code) == 4:
+            sc, gap = 3, 4
+        else:
+            sc, gap = 3, 2
+        ty = 39 + (40 - 7 * sc) // 2
+        cv.draw_text_centered(
+            big_code,
+            17 if style in ("band_split", "grid_bold") else 5,
+            111 if style in ("band_split", "grid_bold") else 123,
+            ty,
+            scale=sc,
+            gap=gap,
+            val=1,
+            bold=True,
+        )
+        _draw_exposure_data_bar(cv)
+        return cv.to_1bpp()
+
+    # ---- 原 S2 纯胶卷盒构图（with_exposure_bar=False，保留兼容对比） ----
     if style in ("cinema_perf", "cinema_dark"):
         # ETERNA / EB：电影双侧齿孔宽银幕构图
         dark = style == "cinema_dark"
@@ -472,6 +1018,77 @@ def import_image_to_1bpp(
                 bit ^= 1
             if bit:
                 out[y * stride + (x >> 3)] |= 1 << (7 - (x & 7))
+    return bytes(out)
+
+
+def format_shutter_display(raw: str) -> str:
+    """将原厂 0x026A6BE0(2) 快门字符串规范化为数据背显示文本（与 ARM 桩逻辑逐字等价）。"""
+    if not raw:
+        return "----"
+    # 将原厂超长曝光特殊符号 'G' -> "'"，'Z' -> '0'
+    cleaned = raw.replace("G", "'").replace("Z", "0")
+    # 仅包含数字与小数点（无引号/字母/横杠）代表常规 1/N 秒快门，补 "1/" 前缀
+    if all(ch in "0123456789." for ch in cleaned):
+        cleaned = "1/" + cleaned
+    return cleaned[:8]
+
+
+def format_aperture_display(raw: str) -> str:
+    """将原厂 0x026A6BE0(3) 光圈字符串规范化为带 F 前缀的文本（与 ARM 桩逻辑逐字等价）。"""
+    if not raw:
+        return "F---"
+    return ("F" + raw)[:6]
+
+
+def format_iso_display(raw: str) -> str:
+    """将原厂 0x026A6BE0(4) ISO 字符串规范化为数据背显示文本（与 ARM 桩逻辑逐字等价）。"""
+    if not raw:
+        return "----"
+    return raw[:6]
+
+
+def overlay_exposure_on_bitmap(
+    bmp: bytes,
+    raw_shutter: str,
+    raw_aperture: str,
+    raw_iso: str,
+) -> bytes:
+    """按硬件合成器 0x00CE37F8 完全相同的覆盖规则，将实时快门/光圈/ISO 叠加到 128×128 1bpp 上。"""
+    out = bytearray(bmp)
+
+    def blit_str(text: str, box_x: int, box_w: int, y0: int) -> None:
+        glyphs = []
+        total_w = 0
+        for ch in text:
+            spec = EXPOSURE_CHAR_MAP.get(ch)
+            if spec is None:
+                spec = EXPOSURE_CHAR_MAP[" "]
+            _idx, gw, gbytes = spec
+            glyphs.append((gw, gbytes))
+            total_w += gw
+        cx = box_x + max(0, (box_w - total_w) // 2)
+        for gw, gbytes in glyphs:
+            for gy in range(EXPOSURE_FONT_HEIGHT):
+                py = y0 + gy
+                if not (0 <= py < 128):
+                    continue
+                row_byte = gbytes[gy]
+                for gx in range(gw):
+                    px = cx + gx
+                    if not (0 <= px < 128):
+                        continue
+                    bit = (row_byte >> (7 - gx)) & 1
+                    idx = py * 16 + (px >> 3)
+                    mask = 1 << (7 - (px & 7))
+                    if bit:
+                        out[idx] |= mask
+                    else:
+                        out[idx] &= ~mask
+            cx += gw
+
+    blit_str(format_shutter_display(raw_shutter), *EXP_BOX_SHUTTER, EXP_TEXT_Y)
+    blit_str(format_aperture_display(raw_aperture), *EXP_BOX_APERTURE, EXP_TEXT_Y)
+    blit_str(format_iso_display(raw_iso), *EXP_BOX_ISO, EXP_TEXT_Y)
     return bytes(out)
 
 

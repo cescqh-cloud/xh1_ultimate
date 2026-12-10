@@ -37,6 +37,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+import patch_xh1_film_suite as film_base  # noqa: E402
 import patch_xh1_top_lcd_classic as classic  # noqa: E402
 import tools.classic_lcd_assets as assets  # noqa: E402
 
@@ -68,8 +69,18 @@ NATIVE_PHOTO_DRAW = 0x029CD994
 NATIVE_ALT_DRAW = 0x028E4FC0
 SETTING_GETTER = 0x0268CBE8
 SLOT_GETTER = classic.NATIVE_SLOT_GETTER_VA
+EXP_FORMATTER = classic.NATIVE_EXP_FORMAT_VA
+EXP_FMT_BUF_VA = 0x0250CAF8
 QUEUE_COMMIT = 0x0268F350
 QUEUE_RESET = 0x0268F10C
+SEG0_NVRAM_READ_TBL = 0x00C0682C
+SEG0_NVRAM_WRITE_TBL = 0x00BCB324
+SEG0_NVRAM_W_TAIL = 0x00C06790
+NVRAM_MAIN_BASE = 0x012F3050
+NVRAM_SHADOW_BASE = 0x0113A0A0
+NVRAM_BANK_STRIDE = 0x1704
+SCREEN_SETUP_NODE_VA = 0x00F49010
+CONV_INDEX_VA = film_base.SEG0_CONV_INDEX_VA
 
 
 def unpack_fb_to_logical(fb: bytes) -> list[list[int]]:
@@ -123,17 +134,19 @@ class ClassicLcdMachine:
         self.stop_at = RET
         self.setting_1da_value = 0
         self.bottom_slots: dict[int, int] = {5: 0x01, 6: 0x02, 7: 0x14, 8: 0x04}
+        self.exp_values: dict[int, str] = {2: "250", 3: "2.8", 4: "400"}
+        self.exp_queries: list[int] = []
         self.slot_queries: list[int] = []
         self.fallback_events: list[tuple[str, int, int, int]] = []
         self.mailbox_msgs: list[dict] = []
 
-        stop_addrs = [RET, RENDER_END, SPI_PACK_END, *(site + 4 for site, _ in classic.LOOKUPS)]
+        stop_addrs = [RET, RENDER_END, SPI_PACK_END, SEG0_NVRAM_W_TAIL, *(site + 4 for site, _ in classic.LOOKUPS)]
         for addr in stop_addrs:
             self.uc.hook_add(UC_HOOK_CODE, self._on_stop, begin=addr, end=addr)
 
         os_hooks = [0x00D3B3CC, 0x00D3B5B0, 0x00D3ADC8, 0x00D3AC58, 0x00D373D4, 0x00D37F58, 0x00D5804C]
         if not early_seg0_only:
-            os_hooks.extend([SETTING_GETTER, SLOT_GETTER, NATIVE_PHOTO_DRAW, NATIVE_ALT_DRAW])
+            os_hooks.extend([SETTING_GETTER, SLOT_GETTER, EXP_FORMATTER, NATIVE_PHOTO_DRAW, NATIVE_ALT_DRAW])
         for addr in os_hooks:
             self.uc.hook_add(UC_HOOK_CODE, self._on_hook, begin=addr, end=addr)
 
@@ -187,6 +200,12 @@ class ClassicLcdMachine:
             val = self.bottom_slots.get(r0, 0)
             uc.reg_write(UC_ARM_REG_R0, val & 0xFFFFFFFF)
             uc.reg_write(UC_ARM_REG_R1, (val >> 32) & 0xFFFFFFFF)
+        elif addr == EXP_FORMATTER:
+            assert r0 in (2, 3, 4), f"非法曝光格式化参数类型: {r0}"
+            self.exp_queries.append(r0)
+            raw_s = self.exp_values.get(r0, "").encode("ascii")[:31]
+            uc.mem_write(EXP_FMT_BUF_VA, raw_s + b"\x00" * (32 - len(raw_s)))
+            uc.reg_write(UC_ARM_REG_R0, EXP_FMT_BUF_VA)
         elif addr == NATIVE_PHOTO_DRAW:
             self.fallback_events.append(("photo", r0, r1, r2))
         elif addr == NATIVE_ALT_DRAW:
@@ -219,6 +238,8 @@ class ClassicLcdMachine:
         null_ctx: bool = False,
         commit: bool = False,
         bottom_slots: dict[int, int] | None = None,
+        nvram_switch: int = 0,
+        exp_values: tuple[str, str, str] | None = None,
         preserve_state: bool = False,
     ) -> dict:
         """执行完整一帧肩屏分派（[queue_reset ->] 0x02713424 [-> queue_commit]）。"""
@@ -226,15 +247,19 @@ class ClassicLcdMachine:
         self.setting_1da_value = setting_1da
         if bottom_slots is not None:
             self.bottom_slots = dict(bottom_slots)
+        if exp_values is not None:
+            self.exp_values = {2: exp_values[0], 3: exp_values[1], 4: exp_values[2]}
         self.slot_queries.clear()
+        self.exp_queries.clear()
         self.fallback_events.clear()
         self.mailbox_msgs.clear()
 
         if not preserve_state:
             uc.mem_write(QUEUE_BASE, bytes(0x1704))
-            # S2 初始为零；S1 在同一区域存放静态诊断位图，必须按镜像恢复。
+            # S2/S3 初始为零；S1 在同一区域存放静态诊断位图，必须按镜像恢复。
             uc.mem_write(classic.S2_LAST_TAG_VA, self.runtime_initial)
 
+        uc.mem_write(classic.CLASSIC_LCD_NVRAM_VA, bytes([nvram_switch & 0xFF]))
         uc.mem_write(UI_STATE_BASE + 0x62, bytes([ui_state]))
         if null_ctx:
             uc.mem_write(PHOTO_PTR_VA, struct.pack("<I", 0))
@@ -258,8 +283,100 @@ class ClassicLcdMachine:
             "item0": (glyph0, x0, y0),
             "msgs": list(self.mailbox_msgs),
             "slot_queries": list(self.slot_queries),
+            "exp_queries": list(self.exp_queries),
             "last_tag": struct.unpack("<I", uc.mem_read(classic.S2_LAST_TAG_VA, 4))[0],
         }
+
+    def render_mailbox_frame(
+        self,
+        msgs: list[dict],
+        *,
+        bg_inv: int = 0,
+        bl_inv: int = 0,
+    ) -> tuple[bytes, bytes, list[int]]:
+        """按真实 DotLCD 消费者任务顺序消费一整帧邮箱消息（清屏 -> 顺序合成全部条目 -> SPI 打包）。"""
+        uc = self.uc
+        uc.mem_write(DOT_CTX_VA, bytes(0x8868))
+        uc.mem_write(DOT_FB_VA, bytes(0x800))
+        uc.mem_write(DOT_CTX_VA + 0x66, bytes([bg_inv]))
+        uc.mem_write(DOT_CTX_VA + 0x67, bytes([bl_inv]))
+        uc.mem_write(DOT_CTX_VA - 4, b"\x5A\xA5\x5A\xA5")
+        uc.mem_write(DOT_CTX_VA + 0x8868, b"\xC3" * 16)
+
+        max_heights: list[int] = []
+        for m in msgs:
+            if m["msg_id"] != 0x18CE or len(m["payload"]) < 8:
+                continue
+            p = m["payload"]
+            cmd = p[4]
+            if cmd == 3:
+                uc.mem_write(DOT_FB_VA, bytes(0x800))
+            elif cmd == 2:
+                cnt = p[0x46]
+                if cnt == 0:
+                    continue
+                x, y = p[6], p[7]
+                glyphs = struct.unpack_from(f"<{cnt}H", p, 0x0A)
+                uc.mem_write(DOT_CTX_VA + 0x16, bytes([x, y]))
+                uc.mem_write(DOT_CTX_VA + 0x1A, struct.pack(f"<{cnt}H", *glyphs))
+                uc.mem_write(DOT_CTX_VA + 0x56, bytes([cnt]))
+                uc.mem_write(STACK - 0x30, struct.pack("<I", TABLE_VA))
+                uc.mem_write(STACK - 0x80, struct.pack("<I", DOT_CTX_VA))
+                uc.reg_write(UC_ARM_REG_CPSR, 0x13)
+                uc.reg_write(UC_ARM_REG_SP, STACK - 0x90)
+                uc.reg_write(UC_ARM_REG_R11, STACK)
+                uc.reg_write(UC_ARM_REG_R9, DOT_CTX_VA)
+                self.stop_at = RENDER_END
+                uc.emu_start(RENDER_START, RENDER_END, count=5_000_000)
+                if uc.reg_read(UC_ARM_REG_PC) != RENDER_END:
+                    raise RuntimeError("多槽合成器未到达结束地址")
+                if uc.reg_read(UC_ARM_REG_R4) != 0:
+                    raise AssertionError(f"多槽合成返回错误码 r4={uc.reg_read(UC_ARM_REG_R4):#x}")
+                max_heights.append(struct.unpack("<I", uc.mem_read(STACK - 0x44, 4))[0])
+
+        if bytes(uc.mem_read(DOT_CTX_VA - 4, 4)) != b"\x5A\xA5\x5A\xA5":
+            raise AssertionError("DOT_CTX 前哨兵被越界改写！")
+        if bytes(uc.mem_read(DOT_CTX_VA + 0x8868, 16)) != b"\xC3" * 16:
+            raise AssertionError("DOT_CTX 尾哨兵被越界改写！")
+        fb = bytes(uc.mem_read(DOT_FB_VA, 0x800))
+
+        uc.mem_write(SPI_BUF_VA, bytes(0x1240))
+        uc.reg_write(UC_ARM_REG_CPSR, 0x13)
+        uc.reg_write(UC_ARM_REG_R0, 0)
+        uc.reg_write(UC_ARM_REG_SP, STACK)
+        uc.reg_write(UC_ARM_REG_LR, RET)
+        self.stop_at = SPI_PACK_END
+        uc.emu_start(SPI_PACK_START, SPI_PACK_END, count=5_000_000)
+        if uc.reg_read(UC_ARM_REG_PC) != SPI_PACK_END:
+            raise RuntimeError("SPI 打包器未到达结束地址")
+        spi_fb = unpack_spi_to_fb(bytes(uc.mem_read(SPI_BUF_VA, 0x1240)))
+        return fb, spi_fb, max_heights
+
+    def call_nvram_read_stub(self, stub_va: int, *, bank: int, is_default: int) -> int:
+        uc = self.uc
+        uc.reg_write(UC_ARM_REG_CPSR, 0x13)
+        uc.reg_write(UC_ARM_REG_R1, bank)
+        uc.reg_write(UC_ARM_REG_R2, is_default)
+        # 桩尾部执行 pop {r3, r4, fp, pc}
+        uc.mem_write(STACK - 16, struct.pack("<4I", 0, 0, STACK, RET))
+        uc.reg_write(UC_ARM_REG_SP, STACK - 16)
+        self.stop_at = RET
+        uc.emu_start(stub_va, RET, count=100_000)
+        if uc.reg_read(UC_ARM_REG_PC) != RET or uc.reg_read(UC_ARM_REG_SP) != STACK:
+            raise RuntimeError("NVRAM Read 桩未正常返回")
+        return uc.reg_read(UC_ARM_REG_R0)
+
+    def call_nvram_write_stub(self, stub_va: int, *, val: int, bank: int, is_reset: int) -> None:
+        uc = self.uc
+        uc.reg_write(UC_ARM_REG_CPSR, 0x13)
+        uc.reg_write(UC_ARM_REG_R4, val)
+        uc.reg_write(UC_ARM_REG_R5, bank)
+        uc.reg_write(UC_ARM_REG_R7, is_reset)
+        uc.reg_write(UC_ARM_REG_SP, STACK)
+        self.stop_at = SEG0_NVRAM_W_TAIL
+        uc.emu_start(stub_va, SEG0_NVRAM_W_TAIL, count=100_000)
+        if uc.reg_read(UC_ARM_REG_PC) != SEG0_NVRAM_W_TAIL:
+            raise RuntimeError("NVRAM Write 桩未到达 SEG0_NVRAM_W_TAIL")
 
     def render_glyphs(
         self,
@@ -461,50 +578,51 @@ def verify(
         specs = classic.active_vintage_specs(film_count)
         expected_by_mode = {spec[1]: (slot_idx, spec) for slot_idx, spec in enumerate(specs)}
         fb_by_mode: dict[int, bytes] = {}
-        slots_on = {5: 0x01, 6: 0x02, 7: 0x14, 8: 0x04}
-        slots_off = {5: 0x01, 6: 0x02, 7: 0x03, 8: 0x04}
+        default_exp = ("250", "2.8", "400")
 
         for ctx in range(0x21, 0x25):
             for mid in range(256):
                 do_commit = ctx == 0x21 and mid in expected_by_mode
                 res = m_img.dispatch_frame(
                     mode=mid, context=ctx, ui_state=0, setting_1da=0,
-                    commit=do_commit, bottom_slots=slots_on,
+                    commit=do_commit, nvram_switch=0, exp_values=default_exp,
                 )
                 if mid in expected_by_mode:
                     slot_idx, spec = expected_by_mode[mid]
                     gid = classic.FIRST_CLASSIC_GLYPH + slot_idx
                     key = spec[2]
-                    check("s2_vintage_dispatch",
-                          res["fallbacks"] == [] and res["enq_cnt"] == 1
-                          and res["item0"] == (gid, 0, 0) and res["last_tag"] == 0,
+                    check("s3_vintage_dispatch",
+                          res["fallbacks"] == [] and res["enq_cnt"] == 4
+                          and res["item0"] == (gid, 0, 0) and res["exp_queries"] == [2, 3, 4]
+                          and res["last_tag"] == 0,
                           (ctx, mid, key, res))
                     if ctx == 0x21:
                         msgs = res["msgs"]
                         cmds = [m["payload"][4] for m in msgs if m["msg_id"] == 0x18CE]
                         draw0 = msgs[1]["payload"] if len(msgs) > 1 else b""
-                        check("s2_queue_commit_msgs",
+                        check("s3_queue_commit_msgs",
                               len(msgs) == 34 and cmds[0] == 3 and cmds[-1] == 4
                               and draw0[4] == 2 and (draw0[6], draw0[7]) == (0, 0)
                               and draw0[0x46] == 1 and struct.unpack_from("<H", draw0, 0x0A)[0] == gid,
                               (key, len(msgs), cmds[:3], cmds[-1:]))
-                        exp_bmp = assets.render_vintage_film_bitmap(mid)
-                        # 消费者读取 glyph 时才解压，经原厂合成器 + SPI 打包器逐像素验证。
-                        r4, fb, max_h, spi_norm = m_img.render_glyphs((gid,), 0, 0, bg_inv=0, bl_inv=0)
+                        exp_base_bmp = assets.render_vintage_film_bitmap(mid, with_exposure_bar=True)
+                        exp_full_bmp = assets.overlay_exposure_on_bitmap(exp_base_bmp, *default_exp)
+                        # 完整消费 4 条邮箱绘制指令（Slot 0 底图 + Slot 1 快门 + Slot 2 光圈 + Slot 3 ISO）
+                        fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
                         decomp_mem = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800))
-                        check("s2_arm_lz77_exact", decomp_mem == exp_bmp, (key, mid))
-                        _, _, _, spi_bg = m_img.render_glyphs((gid,), 0, 0, bg_inv=1, bl_inv=0)
-                        _, _, _, spi_bl = m_img.render_glyphs((gid,), 0, 0, bg_inv=0, bl_inv=1)
+                        check("s3_arm_lz77_exact", decomp_mem == exp_base_bmp, (key, mid))
+                        _, spi_bg, _ = m_img.render_mailbox_frame(msgs, bg_inv=1, bl_inv=0)
+                        _, spi_bl, _ = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=1)
                         grid = unpack_fb_to_logical(fb)
                         mismatches = 0
                         for py in range(128):
                             for px in range(128):
-                                exp = (exp_bmp[py * 16 + (px >> 3)] >> (7 - (px & 7))) & 1
+                                exp = (exp_full_bmp[py * 16 + (px >> 3)] >> (7 - (px & 7))) & 1
                                 if grid[py][px] != exp:
                                     mismatches += 1
-                        check("s2_pixel_exact", r4 == 0 and max_h == 128 and mismatches == 0,
-                              (key, mid, r4, max_h, mismatches))
-                        check("s2_spi_pack_and_invert",
+                        check("s3_pixel_exact", heights == [128, 11, 11, 11] and mismatches == 0,
+                              (key, mid, heights, mismatches))
+                        check("s3_spi_pack_and_invert",
                               spi_norm == fb
                               and spi_bg == bytes(b ^ 0xFF for b in fb)
                               and spi_bl == bytes(b ^ 0xFF for b in fb),
@@ -512,9 +630,37 @@ def verify(
                         fb_by_mode[mid] = fb
                         preview_grids.append((f"{key} (M{mid} #{gid:X})", grid))
                 else:
-                    check("s2_unknown_mode_fallback",
+                    check("s3_unknown_mode_fallback",
                           res["fallbacks"] == [("photo", 0, 0, 0)] and res["enq_cnt"] == 0,
                           (ctx, mid, res))
+
+        # 2A-bis. 实时曝光三要素边界值全覆盖（高速/极高速/慢门/分秒长曝 G+Z/B 门/手动镜/Auto ISO/空串回退）
+        exp_cases = [
+            (24 if film_count == 22 else 19, "4000",  "1.4", "160"),
+            (19,                             "32000", "2.0", "12800"),
+            (14,                             '30"',   "11",  "51200"),
+            (18,                             '2GZZ"', "---", "AUTO"),
+            (22,                             "BULB",  "8.0", "6400"),
+            (21,                             '1.3"',  "16",  "----"),
+            (0,                              "----",  "---", "----"),
+            (3,                              "",      "",    ""),
+        ]
+        for mid, raw_ss, raw_ap, raw_iso in exp_cases:
+            r_exp = m_img.dispatch_frame(
+                mode=mid, context=0x21, commit=True, nvram_switch=0, exp_values=(raw_ss, raw_ap, raw_iso),
+            )
+            fb_e, spi_e, h_e = m_img.render_mailbox_frame(r_exp["msgs"])
+            grid_e = unpack_fb_to_logical(fb_e)
+            ref_bmp = assets.overlay_exposure_on_bitmap(
+                assets.render_vintage_film_bitmap(mid, with_exposure_bar=True), raw_ss, raw_ap, raw_iso,
+            )
+            mm = sum(
+                1 for py in range(128) for px in range(128)
+                if grid_e[py][px] != ((ref_bmp[py * 16 + (px >> 3)] >> (7 - (px & 7))) & 1)
+            )
+            check("s3_exposure_edge_cases",
+                  r_exp["enq_cnt"] == 4 and h_e == [128, 11, 11, 11] and mm == 0 and spi_e == fb_e,
+                  (mid, raw_ss, raw_ap, raw_iso, h_e, mm))
 
         # 2B. 严格确认 RA (MODE 22) 与 ACROS+R/Ye/G (15/16/17) 像素互异，且全 N 款互异
         check("s2_all_films_distinct",
@@ -526,87 +672,147 @@ def verify(
                   (22, ac_mid))
         if film_count == 20:
             for extra_mid in (23, 24):
-                r_ex = m_img.dispatch_frame(mode=extra_mid, context=0x21, bottom_slots=slots_on)
+                r_ex = m_img.dispatch_frame(mode=extra_mid, context=0x21, nvram_switch=0)
                 check("s2_20film_boundary_fallback",
                       r_ex["fallbacks"] == [("photo", 0, 0, 0)] and r_ex["enq_cnt"] == 0,
                       (extra_mid, r_ex))
 
-        # 2C. 动态开关验证（vintage 按副屏 5..8 槽是否含 0x14 切换；vintage-always 始终显示）
-        slots_hi_noise = {5: (1 << 32) | 0x14, 6: 0x02, 7: 0x03, 8: 0x04}
-        for test_slots in (slots_off, slots_hi_noise):
+        # 2C. 独立菜单开关验证（vintage 按 Main NVRAM +0xF22 切换；vintage-always 始终显示）
+        for sw_val in (1, 2, 0xFF):
             for _slot_idx, spec in expected_by_mode.values():
                 mid = spec[1]
-                r_tog = m_img.dispatch_frame(mode=mid, context=0x21, bottom_slots=test_slots)
+                r_tog = m_img.dispatch_frame(mode=mid, context=0x21, nvram_switch=sw_val)
                 if mode == "vintage":
-                    check("s2_dynamic_toggle_off",
-                          r_tog["fallbacks"] == [("photo", 0, 0, 0)]
-                          and r_tog["enq_cnt"] == 0
-                          and r_tog["slot_queries"] == [5, 6, 7, 8],
-                          (mid, test_slots, r_tog))
+                    check("s3_menu_switch_off_fallback",
+                          r_tog["fallbacks"] == [("photo", 0, 0, 0)] and r_tog["enq_cnt"] == 0,
+                          (mid, sw_val, r_tog))
                 else:
-                    check("s2_always_ignores_slots",
-                          r_tog["fallbacks"] == [] and r_tog["enq_cnt"] == 1 and r_tog["slot_queries"] == [],
-                          (mid, r_tog))
+                    check("s3_always_ignores_switch",
+                          r_tog["fallbacks"] == [] and r_tog["enq_cnt"] == 4,
+                          (mid, sw_val, r_tog))
 
         if mode == "vintage":
-            for active_slot in (5, 6, 7, 8):
-                one_on = {s: (0x14 if s == active_slot else 0x01) for s in (5, 6, 7, 8)}
-                r_one = m_img.dispatch_frame(mode=19, context=0x21, bottom_slots=one_on)
-                check("s2_dynamic_toggle_each_slot",
-                      r_one["fallbacks"] == [] and r_one["enq_cnt"] == 1
-                      and r_one["slot_queries"] == list(range(5, active_slot + 1)),
-                      (active_slot, r_one))
+            # 校验菜单结构、ConvTable、ROM 复位默认值及 Unicorn 实跑 NVRAM Read/Write 桩
+            sw_iid = classic.CLASSIC_LCD_ITEM_ID
+            sw_off = classic.CLASSIC_LCD_MAIN_OFF
+            check("s3_rom_default_zero", image[0x010C7000 + sw_off] == 0, "ROM 默认模板 +0xF22 非零")
+            conv_ptr = struct.unpack_from("<I", image, CONV_INDEX_VA + sw_iid * 4)[0]
+            check("s3_conv_table_registered", conv_ptr == 0x00F29578, hex(conv_ptr))
+            r_stub = struct.unpack_from("<I", image, SEG0_NVRAM_READ_TBL + (sw_iid - 1) * 4)[0]
+            w_stub = struct.unpack_from("<I", image, SEG0_NVRAM_WRITE_TBL + (sw_iid - 1) * 4)[0]
+            check("s3_nvram_stubs_in_seg0",
+                  0x00E78940 <= r_stub < 0x00E78EC0 and 0x00E78940 <= w_stub < 0x00E78EC0,
+                  (hex(r_stub), hex(w_stub)))
+            # 检查「屏幕设置」父菜单追加 key=0x114 于 key=0x110 之后
+            scr_val_va, scr_disp_va = struct.unpack_from("<2I", image, SCREEN_SETUP_NODE_VA + 0x14)
+            keys_found = []
+            pos_v = scr_val_va
+            while len(keys_found) < 40:
+                k, sub = struct.unpack_from("<2I", image, pos_v)
+                if k == 0x7FFFFFFE:
+                    break
+                keys_found.append((k, sub))
+                pos_v += 8
+            check("s3_screen_setup_menu_inserted",
+                  len(keys_found) >= 2 and keys_found[-2][0] == 0x110 and keys_found[-1][0] == 0x114,
+                  keys_found[-3:])
+            sw_node_va = keys_found[-1][1]
+            sw_nw = struct.unpack_from("<8I", image, sw_node_va)
+            check("s3_menu_node_valid",
+                  sw_nw[1] == sw_iid and sw_nw[4] == SCREEN_SETUP_NODE_VA and sw_nw[7] == 0x388,
+                  [hex(x) for x in sw_nw])
+
+            # Unicorn 实跑 NVRAM Read / Write 桩（默认读 / 写 1 切关+shadow 备份 / 越界钳位 / 复位归零 / bank=1 隔离）
+            m_nv = ClassicLcdMachine(image, early_seg0_only=True)
+            m_nv.uc.mem_write(NVRAM_MAIN_BASE + sw_off, b"\x00")
+            m_nv.uc.mem_write(NVRAM_MAIN_BASE + NVRAM_BANK_STRIDE + sw_off, b"\x00")
+            m_nv.uc.mem_write(NVRAM_SHADOW_BASE + sw_off, b"\xAA")
+            check("s3_nvram_read_default", m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=1) == 0)
+            check("s3_nvram_read_init", m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=0) == 0)
+            m_nv.call_nvram_write_stub(w_stub, val=1, bank=0, is_reset=0)
+            check("s3_nvram_write_off_and_shadow",
+                  m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=0) == 1
+                  and m_nv.uc.mem_read(NVRAM_SHADOW_BASE + sw_off, 1)[0] == 0
+                  and m_nv.call_nvram_read_stub(r_stub, bank=1, is_default=0) == 0)
+            # 越界值 2 钳位归 0，并把旧值 1 备份到 shadow
+            m_nv.call_nvram_write_stub(w_stub, val=2, bank=0, is_reset=0)
+            check("s3_nvram_clamp_and_shadow",
+                  m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=0) == 0
+                  and m_nv.uc.mem_read(NVRAM_SHADOW_BASE + sw_off, 1)[0] == 1)
+            # 先写 1 再复位 (is_reset=1) 归默认 0
+            m_nv.call_nvram_write_stub(w_stub, val=1, bank=0, is_reset=0)
+            m_nv.call_nvram_write_stub(w_stub, val=1, bank=0, is_reset=1)
+            check("s3_nvram_reset_to_default", m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=0) == 0)
+            # bank=1 独立写入不污染 bank=0
+            m_nv.call_nvram_write_stub(w_stub, val=1, bank=1, is_reset=0)
+            check("s3_nvram_bank1_isolated",
+                  m_nv.call_nvram_read_stub(r_stub, bank=1, is_default=0) == 1
+                  and m_nv.call_nvram_read_stub(r_stub, bank=0, is_default=0) == 0)
 
         # 邮箱仅复制 glyph_id：下一帧可先入队，上一帧稍后才在 DotLCD 任务中读取位图。
         delayed = ClassicLcdMachine(image, early_seg0_only=False)
         pending = []
-        for mid in (19, 14):
+        for mid, ev in ((19, ("250", "2.8", "400")), (14, ("1000", "1.4", "160"))):
             frame = delayed.dispatch_frame(
-                mode=mid, commit=True, bottom_slots=slots_on, preserve_state=bool(pending),
+                mode=mid, commit=True, nvram_switch=0, exp_values=ev, preserve_state=bool(pending),
             )
-            pending.append((mid, frame["item0"][0]))
-        for mid, gid in pending:
-            _ret, fb, _height, _spi = delayed.render_glyphs((gid,), 0, 0)
-            grid = unpack_fb_to_logical(fb)
-            expected = assets.render_vintage_film_bitmap(mid)
-            check("s2_delayed_consumer_pixels", all(
+            pending.append((mid, ev, frame["msgs"]))
+        for mid, ev, msgs_p in pending:
+            fb_p, _spi_p, _h_p = delayed.render_mailbox_frame(msgs_p)
+            grid = unpack_fb_to_logical(fb_p)
+            expected = assets.overlay_exposure_on_bitmap(
+                assets.render_vintage_film_bitmap(mid, with_exposure_bar=True), *ev,
+            )
+            check("s3_delayed_consumer_pixels", all(
                 grid[y][x] == ((expected[y * 16 + (x >> 3)] >> (7 - (x & 7))) & 1)
                 for y in range(128) for x in range(128)
-            ), (mid, gid))
+            ), (mid, ev))
         before_next = bytes(delayed.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800))
-        delayed.dispatch_frame(mode=22, commit=True, bottom_slots=slots_on, preserve_state=True)
-        check("s2_producer_preserves_active_bitmap",
+        delayed.dispatch_frame(mode=22, commit=True, nvram_switch=0, exp_values=("60", "5.6", "800"), preserve_state=True)
+        check("s3_producer_preserves_active_bitmap",
               bytes(delayed.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == before_next,
               "生产者入队时覆盖了消费者缓存")
 
-        # 2D. 连续多帧状态机验证：同胶片缓存零解压 + 队列零冗余刷新 -> 切胶片触发刷新 -> 关开关回退原厂
+        # 2D. 连续多帧差分状态机验证：
+        #     同胶片同参数零刷新 -> 仅改快门触发刷新 -> 仅改光圈触发刷新 -> 仅改 ISO 触发刷新 -> 切胶片重解压 -> 关开关回退原厂
         nc_slot = expected_by_mode[19][0]
         ac_slot = expected_by_mode[14][0]
-        f1 = m_img.dispatch_frame(mode=19, context=0x21, commit=True, bottom_slots=slots_on, preserve_state=False)
-        m_img.render_glyphs((f1["item0"][0],), 0, 0)
-        check("s2_cache_frame1_render",
+        f1 = m_img.dispatch_frame(mode=19, context=0x21, commit=True, nvram_switch=0,
+                                  exp_values=("250", "2.8", "400"), preserve_state=False)
+        m_img.render_mailbox_frame(f1["msgs"])
+        check("s3_cache_frame1_render",
               len(f1["msgs"]) == 34
               and struct.unpack("<I", m_img.uc.mem_read(classic.S2_LAST_TAG_VA, 4))[0] == nc_slot + 1, f1)
-        # 覆写解压缓冲首 4 B 为魔数，验证同胶片第二帧跳过解压且双缓冲不重复发邮箱
+        # 同胶片同参数第二帧：跳过解压且 0 条邮箱消息（零闪烁）
         m_img.uc.mem_write(classic.S2_DECOMP_BUF_VA, b"\xDE\xAD\xBE\xEF")
-        f2 = m_img.dispatch_frame(mode=19, context=0x21, commit=True, bottom_slots=slots_on, preserve_state=True)
-        m_img.render_glyphs((f2["item0"][0],), 0, 0)
+        f2 = m_img.dispatch_frame(mode=19, context=0x21, commit=True, nvram_switch=0,
+                                  exp_values=("250", "2.8", "400"), preserve_state=True)
         magic_still_there = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 4)) == b"\xDE\xAD\xBE\xEF"
-        check("s2_cache_frame2_skip_decomp_and_commit",
+        check("s3_cache_frame2_skip_decomp_and_commit",
               magic_still_there and len(f2["msgs"]) == 0 and f2["last_tag"] == nc_slot + 1,
               (magic_still_there, len(f2["msgs"]), f2["last_tag"]))
-        # 切换至 ACROS (MODE 14)：必须重新解压且唯一 glyph_id 触发 34 条邮箱重绘
-        f3 = m_img.dispatch_frame(mode=14, context=0x21, commit=True, bottom_slots=slots_on, preserve_state=True)
-        m_img.render_glyphs((f3["item0"][0],), 0, 0)
-        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14)
-        check("s2_cache_frame3_switch_film",
+        # 分别仅改快门 / 光圈 / ISO，均必须由原厂 0x0268F1BC 差分检测到并触发 34 条刷新！
+        for tag_name, new_exp in (
+            ("shutter_change", ("500", "2.8", "400")),
+            ("aperture_change", ("500", "1.4", "400")),
+            ("iso_change", ("500", "1.4", "1600")),
+        ):
+            f_ch = m_img.dispatch_frame(mode=19, context=0x21, commit=True, nvram_switch=0,
+                                        exp_values=new_exp, preserve_state=True)
+            check(f"s3_diff_{tag_name}", len(f_ch["msgs"]) == 34, (tag_name, len(f_ch["msgs"])))
+        # 切换至 ACROS (MODE 14)：必须重新解压且触发 34 条邮箱重绘
+        f3 = m_img.dispatch_frame(mode=14, context=0x21, commit=True, nvram_switch=0,
+                                  exp_values=("500", "1.4", "1600"), preserve_state=True)
+        m_img.render_mailbox_frame(f3["msgs"])
+        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, with_exposure_bar=True)
+        check("s3_cache_frame3_switch_film",
               ac_ok and len(f3["msgs"]) == 34
               and struct.unpack("<I", m_img.uc.mem_read(classic.S2_LAST_TAG_VA, 4))[0] == ac_slot + 1
               and f3["item0"] == (classic.FIRST_CLASSIC_GLYPH + ac_slot, 0, 0),
               (ac_ok, len(f3["msgs"]), f3["last_tag"], f3["item0"]))
         if mode == "vintage":
-            f4 = m_img.dispatch_frame(mode=14, context=0x21, commit=False, bottom_slots=slots_off, preserve_state=True)
-            check("s2_cache_frame4_toggle_back_native",
+            f4 = m_img.dispatch_frame(mode=14, context=0x21, commit=False, nvram_switch=1, preserve_state=True)
+            check("s3_cache_frame4_toggle_back_native",
                   f4["fallbacks"] == [("photo", 0, 0, 0)] and f4["enq_cnt"] == 0, f4)
 
     # 3. 录像 / 回放 / 菜单 / 非 P/S/A/M / 空上下文 安全回退验证
@@ -633,8 +839,12 @@ def verify(
             i_res = early_img.render_glyphs(tokens, pt[0], pt[1], fill=fill)
             check("early_seg0_stock_pixels", b_res == i_res, (hex(glyph), tokens, pt))
 
-    last_gid = classic.DIAG_SPECS[-1][2] if mode == "diag" else (classic.FIRST_CLASSIC_GLYPH + film_count - 1)
-    probe_glyphs = (0, 0x9F, 0x1DD, 0x1DE, 0x1DF, 0x1E5, last_gid, last_gid + 1, 0x1001, 0xFFFF)
+    last_gid = (
+        classic.DIAG_SPECS[-1][2]
+        if mode == "diag"
+        else (classic.FIRST_EXP_GLYPH + len(assets.EXPOSURE_FONT_SPECS) - 1)
+    )
+    probe_glyphs = (0, 0x9F, 0x1DD, 0x1DE, 0x1DF, 0x1E5, classic.FIRST_EXP_GLYPH, last_gid, last_gid + 1, 0x1001, 0xFFFF)
     for site, src_reg in classic.LOOKUPS:
         for glyph in probe_glyphs:
             for cpsr in (0xA8000013, 0xF8000013):
