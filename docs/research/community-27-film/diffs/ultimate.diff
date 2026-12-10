@@ -1,0 +1,124 @@
+--- a/patch_xh1_ultimate_pre8films.py
++++ b/patch_xh1_ultimate.py
+@@ -77,7 +77,7 @@
+ 
+ # seg0 核心系统表地址
+ SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
+-EXPERIMENTAL_FILM_KEYS = ("FC", "P4")
++EXPERIMENTAL_FILM_KEYS = ("FC", "P4", "NF", "RV", "RT", "RS", "BW")
+ SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
+ SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
+ SEG0_NVRAM_R_DEFAULT = 0x00C10A80
+@@ -1355,40 +1355,61 @@
+ # 7. 主构建流程
+ # ---------------------------------------------------------------------------
+ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
+-    """为实验胶片分配固定编号，保持 C1–C7 和 RAW 的模式映射稳定。"""
++    """为实验胶片分配固定编号，保持 C1–C7 和 RAW 的模式映射稳定。
++
++    FC/P4 为既有两款；NF/BW 追加理光负片与理光黑白，插在正片(EB)之后。
++    """
+     if "extra_films" not in config:
+         return []
+     extras = config["extra_films"]
+-    if not isinstance(extras, dict) or set(extras) != set(EXPERIMENTAL_FILM_KEYS):
+-        raise ValueError("extra_films 需要 FC 和 P4 两组实验参数")
++    if not isinstance(extras, dict) or not set(EXPERIMENTAL_FILM_KEYS) <= set(extras):
++        raise ValueError("extra_films 需要 FC/P4/NF/BW 四组实验参数")
++    table = {
++        "FC": dict(slot=5, ui=25, mode=23, dev=21, ptp=0x14, after=1,
++                   title="FORTE CHROME", zh="高饱和反转片实验风格", en="Vivid reversal film study",
++                   letters=("F", "C")),
++        "P4": dict(slot=6, ui=26, mode=24, dev=22, ptp=0x15, after=12,
++                   title="PORTRA 400", zh="柔和肤色彩负片实验风格", en="Soft colour negative study",
++                   letters=("P", "4")),
++        "NF": dict(slot=7, ui=28, mode=25, dev=23, ptp=0x16, after=2,
++                   title="RICOH NEGATIVE", zh="理光负片，浓郁负片色彩", en="Ricoh negative film",
++                   letters=("N", "F")),
++        "RV": dict(slot=8, ui=29, mode=26, dev=24, ptp=0x17, after=28,
++                   title="RICOH VIVID", zh="理光鲜艳，高饱和通透", en="Ricoh vivid",
++                   letters=("R", "V")),
++        "RT": dict(slot=9, ui=30, mode=27, dev=25, ptp=0x18, after=29,
++                   title="RICOH RETRO", zh="理光复古，浓郁低反差", en="Ricoh retro",
++                   letters=("R", "T")),
++        "RS": dict(slot=10, ui=31, mode=28, dev=26, ptp=0x19, after=30,
++                   title="RICOH STANDARD", zh="理光标准，自然通透", en="Ricoh standard",
++                   letters=("R", "S")),
++        "BW": dict(slot=11, ui=32, mode=29, dev=27, ptp=0x1A, after=31,
++                   title="RICOH B&W", zh="理光黑白，暗部硬朗", en="Ricoh monochrome",
++                   letters=("B", "W")),
++    }
+     films = []
+-    descriptions = (
+-        ("FORTE CHROME", "高饱和反转片实验风格", "Vivid reversal film study"),
+-        ("PORTRA 400", "柔和肤色彩负片实验风格", "Soft colour negative study"),
+-    )
+-    for index, (key, (title, chinese, english)) in enumerate(zip(EXPERIMENTAL_FILM_KEYS, descriptions)):
++    for key in EXPERIMENTAL_FILM_KEYS:
+         spec = extras[key]
+         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
+             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
++        row = table[key]
+         films.append({
+             "key": key,
+-            "slot": 5 + index,
+-            # 21–24 是固件的 MAX / IGNORE / BACKUP_GET / PREV_GET。
+-            "ui_id": 25 + index,
+-            "mode_id": 23 + index,
+-            "bkup_id": 23 + index,
+-            "dev_id": 21 + index,
+-            "ptp_id": 0x14 + index,
+-            "insert_after_ui": (1, 12)[index],  # Velvia / PRO Neg. Std
+-            "letters": tuple(key),
++            "slot": row["slot"],
++            "ui_id": row["ui"],
++            "mode_id": row["mode"],
++            "bkup_id": row["mode"],
++            "dev_id": row["dev"],
++            "ptp_id": row["ptp"],
++            "insert_after_ui": row["after"],
++            "letters": row["letters"],
+             "use_official_nc_gvff": False,
+-            "title": title,
+-            "comment": chinese if use_chinese else english,
++            "title": row["title"],
++            "comment": row["zh"] if use_chinese else row["en"],
+             "matrix_q10": spec["matrix_q10"],
+             "curves_rgb": spec["curves_rgb"],
+         })
+     return films
+-
+ 
+ def patch_ffboot_ultimate(
+     ffboot_in: Path,
+@@ -1534,10 +1555,17 @@
+         icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
+         f["ico_ids"] = {}
+         alloc_icon = alloc_entry2 if f["key"] in EXPERIMENTAL_FILM_KEYS else alloc_gvff
+-        for ic in icon_set:
+-            va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
+-            wh = (ic["h"] << 16) | ic["w"]
+-            ico_ext_blob.extend(struct.pack("<III", wh, ic["flags"], va))
++        reuse_after = 2 if f["key"] in EXPERIMENTAL_FILM_KEYS else len(icon_set)
++        seen = {}
++        for idx, ic in enumerate(icon_set):
++            if idx >= reuse_after and seen:
++                wh, fl, va = seen[max(seen)]
++            else:
++                va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
++                wh = (ic["h"] << 16) | ic["w"]
++                fl = ic["flags"]
++                seen[idx] = (wh, fl, va)
++            ico_ext_blob.extend(struct.pack("<III", wh, fl, va))
+             f["ico_ids"][ic["kind"]] = next_ico_id
+             next_ico_id += 1
+             total_icons += 1
+@@ -1717,6 +1745,8 @@
+     def make_film_insertions(kind: str):
+         ins = []
+         for f in films:
++            if kind == "bracket" and f["key"] in ("RV", "RT", "RS", "BW"):
++                continue  # 3 款新滤镜不进胶片包围（省 GVFF 空洞空间）
+             ico, msg = f["ico_ids"], f["msg_ids"]
+             if kind == "still_main":
+                 w = (0x047D, ico["VALS"], msg["VALM"], msg["COMMENT"], ico["MAIN"], 0, 0, 0, 0, 0, 0, 0)
