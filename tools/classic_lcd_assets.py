@@ -38,11 +38,16 @@ VINTAGE_FILM_SPECS: tuple[tuple[int, int, str, str, str, str, str, bool], ...] =
     (14, 17, "ACROS_G", "A+G",   "ACROS GREEN",   "G-FLT",  "acros_flt",   True),
     (15, 18, "ETERNA",  "ETR",   "CINEMA 250D",   "CINE",   "cinema_perf", True),
     (16, 19, "NC",      "NC",    "CLASSIC NEG",   "400",    "classic_neg", True),
-    (17, 20, "EB",      "EB",    "BLEACH BYPASS", "CINE",   "cinema_dark", True),
+    (17, 20, "EB",      "PF",    "POSITIVE FILM", "100",    "stripe_diag", True),
     (18, 21, "NN",      "NN",    "NOSTALGIC NEG", "200",    "step_frame",  True),
     (19, 22, "RA",      "RA",    "REALA ACE",     "ACE",    "ace_prism",   True),
     (20, 23, "FC",      "FC",    "COLOR NEG 100", "100",    "color_100",   False),
     (21, 24, "P4",      "P400",  "PORTRAIT 400",  "400",    "portra_400",  False),
+    (22, 25, "NF",      "NEG",   "RICOH NEGATIVE", "400",   "step_frame",  False),
+    (23, 26, "RV",      "VIV",   "RICOH VIVID",    "100",   "bold_bars",   False),
+    (24, 27, "RT",      "RET",   "RICOH RETRO",    "400",   "vintage_dbl", False),
+    (25, 28, "RS",      "STD",   "RICOH STANDARD", "100",   "grid_fine",   False),
+    (26, 29, "BW",      "B&W",   "RICOH MONO",     "MONO",  "invert_full", False),
 )
 
 # 清晰锐利的 5×7 大写/数字/符号像素字库（支持整数倍放大，零抗锯齿毛边）

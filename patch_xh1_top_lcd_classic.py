@@ -387,9 +387,9 @@ def build_s1_dispatch_hook(stub_va: int, templates_va: int) -> tuple[bytes, list
 # ===========================================================================
 def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
     """按本次构建档位（20 或 22）返回启用的复古胶卷规格列表。"""
-    if film_count not in (20, 22):
-        raise ValueError(f"复古肩屏仅支持 20 或 22 档构建，当前={film_count}")
-    return [s for s in assets.VINTAGE_FILM_SPECS if film_count == 22 or s[7]]
+    if film_count not in (20, 22, 27):
+        raise ValueError(f"复古肩屏仅支持 20/22/27 档胶片，当前={film_count}")
+    return [s for s in assets.VINTAGE_FILM_SPECS if film_count in (22, 27) or s[7]]
 
 
 def build_s3_char_tables() -> bytes:
@@ -469,7 +469,7 @@ def build_s2_vintage_bundle(
             exp_glyph_meta[ch] = {"glyph_id": hex(gid), "w": gw, "h": assets.EXPOSURE_FONT_HEIGHT, "bitmap_va": hex(ptr)}
 
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
-    mode_to_slot = bytearray([0xFF] * 25)
+    mode_to_slot = bytearray([0xFF] * 32)
     ptr_table_size = len(specs) * 4
     compressed_blob = bytearray(ptr_table_size)
     vintage_meta = {}
@@ -702,7 +702,7 @@ def build_s2_dispatch_hook(
 
     # 3. 实时胶片 MODE 查表映射至 slot_idx (0..N-1)，未知/越界/20档屏蔽项均为 0xFF
     emit(0xE5D3C06F)                      # ldrb ip, [r3, #0x6F]   ; live MODE
-    emit(arm.enc_cmp_imm8(12, 24))
+    emit(arm.enc_cmp_imm8(12, 29))        # 29 = 最高自定义 MODE（27 档全家桶）
     branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
     load_u32(3, mode_map_va)
     emit(0xE7D3C00C)                      # ldrb ip, [r3, ip]      ; slot_idx
