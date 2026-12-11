@@ -11,6 +11,30 @@
 
 > **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
 
+### 实验构建：开放主题（`.xh1theme`）— 离线通过，真机待测，**不提供发布包**
+
+Stage S3T 允许把自备图片做成 128×128 单色肩屏主题，在**构建时**导入 SD 启动镜像。
+
+```bash
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_theme \
+    --experimental-classic-lcd --experimental-open-theme \
+    --theme-package examples/open_theme/demo.xh1theme
+```
+
+- 必须与 `--experimental-classic-lcd` 同开，且 `--classic-lcd-mode` 不能是 `diag`。
+- 不带 `--experimental-open-theme` 时，输出与同配置构建**逐字节一致**。
+- **不新增菜单项 / NVRAM 字节**，复用 S3 的「复古胶卷肩屏」开关；未映射的 MODE 回退内置复古标签。
+- 主题包只在构建期读取，相机运行时**不读卡、不接收 PTP/MTP 主题**；0 字节写入机身 Flash。
+- 配套 Android 端 [Ultimate Link Display Studio](https://github.com/cescqh-cloud/xh1_ultimate_link)
+  可离线导出同格式主题包（只写本地文件，不连相机、不上传）。
+- 格式规范 [OPEN_THEME_FORMAT.md](docs/research/top-lcd-classic/OPEN_THEME_FORMAT.md) ·
+  真机清单 [HARDWARE_CHECKLIST_OPEN_THEME.md](docs/research/top-lcd-classic/HARDWARE_CHECKLIST_OPEN_THEME.md) ·
+  研究记录 [top-lcd-classic/README.md §七](docs/research/top-lcd-classic/README.md)。
+
+> [!CAUTION]
+> 开放主题目前**只有离线 Unicorn ARMv7 仿真证据**（22 档 1,336 项 / 20 档 1,328 项、7/7 突变拒绝、
+> 快启 5 段回环），**真机未测**。本节不提供任何下载链接；真机 PASS 之前不发布相关固件或 APK。
+
 快启版只让相机从 SD 卡读取 184 KiB，固件本体从机身内置 Flash 只读加载，再用四级内存热补丁写入增强功能，0 字节写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
 
 > 以下为 v1.1.4 及更早版本的说明。
@@ -82,11 +106,17 @@ xh1_ultimate/
 ├── patch_xh1_standby.py         # 独立熄屏计时、状态迁移与唤醒
 ├── patch_xh1_presets.py         # C1-C7 默认配方、名称及两种色彩效果复制
 ├── patch_xh1_top_lcd.py         # 默认关闭的照片肩屏固定胶片标识
+├── patch_xh1_top_lcd_classic.py # Stage S2/S3 复古胶卷肩屏与实时曝光叠层
+├── patch_xh1_open_theme.py      # Stage S3T 构建时开放主题资源导入（实验，真机待测）
 ├── extract_film_profiles.py     # 富士官方固件胶片曲线/矩阵提取辅助脚本
 ├── xh1_ultimate_config.json     # 全参数可微调默认配置（胶片 / 色彩效果与铬蓝 / WA 与 AA）
 ├── xh1_ultimate_22_experimental.json  # 含 FORTE CHROME 与 PORTRA 400 的实验配置
 ├── tools/
-│   └── fw_tools.py              # 轻量 ARMv7 反汇编辅助工具
+│   ├── fw_tools.py              # 轻量 ARMv7 反汇编辅助工具
+│   ├── open_theme_format.py     # .xh1theme v1 格式权威实现（解析 / 校验 / 确定性写出）
+│   ├── compile_open_theme.py    # build / lint / inspect / preview
+│   └── test_open_theme_format.py # 格式单测
+├── examples/open_theme/         # golden vector：demo.theme.json / demo.xh1theme / 预览 / SHA256SUMS
 ├── scripts/
 │   ├── verify_extra_films.py    # 离线执行新胶片的 ARM 逻辑
 │   ├── verify_boot_settings.py  # seg1 未加载时的设置读写
@@ -98,12 +128,15 @@ xh1_ultimate/
 │   ├── verify_awb_integration.py # 复现缓存增益绕过 WA/AA 的已知问题
 │   ├── verify_top_lcd_film.py   # 原生肩屏选择器、队列、字模指纹与像素混排
 │   ├── verify_effect_help.py    # 三档帮助、标题和参数对应
+│   ├── audit_theme_caves.py     # 开放主题洞区与空间预算审计
+│   ├── verify_open_theme.py     # 开放主题 Unicorn ARMv7 离线验证 + 突变拒绝
 │   └── verify_ultimate_all.py   # 全维度离线验收脚本（反汇编、白点守恒、色温仿真、图标往返、JSON 回环）
 ├── docs/
 │   ├── icons_preview.png        # 矢量图标渲染预览图
 │   ├── research/film-expansion-limits.md # 25 档胶片扩容硬边界与避坑指南
 │   ├── research/v1.1.4/         # 本版研究与图片索引
 │   ├── research/top-lcd-film/  # 肩屏定位、资源预览、验证与真机清单
+│   ├── research/top-lcd-classic/ # 复古胶卷肩屏 + 开放主题研究、格式规范与真机清单
 │   ├── research/sd-boot/       # 富士快启案例与当前卡的读取证据
 │   ├── research/v1.1.3/        # 基础研究与沿用的曲线控制点图
 │   ├── releases/v1.1.4.md       # 本版发布说明

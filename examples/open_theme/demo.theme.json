@@ -1,0 +1,19 @@
+{
+  "name": "handwritten-demo",
+  "options": {
+    "exposure_bar": true,
+    "exposure_rect": [0, 84, 128, 31],
+    "firmware_profiles": [20, 22]
+  },
+  "resources": [
+    {
+      "id": 1,
+      "kind": "film_bitmap",
+      "mode_id": 19,
+      "film_count_mask": 3,
+      "file": "nc_custom.png",
+      "threshold": 128,
+      "invert": false
+    }
+  ]
+}

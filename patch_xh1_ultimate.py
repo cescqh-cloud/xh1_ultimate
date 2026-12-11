@@ -36,6 +36,7 @@ import patch_xh1_presets as presets  # noqa: E402
 import patch_xh1_standby as standby  # noqa: E402
 import patch_xh1_top_lcd as top_lcd  # noqa: E402
 import patch_xh1_top_lcd_classic as top_lcd_classic  # noqa: E402
+import patch_xh1_open_theme as open_theme  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. 全固件安全黄金空洞布局（已实锤全零、0 引用、MMU 映射区内）
@@ -1459,6 +1460,8 @@ def patch_ffboot_ultimate(
     distinct_effect_help: bool = False,
     experimental_classic_lcd: bool = False,
     classic_lcd_mode: str = "vintage",
+    experimental_open_theme: bool = False,
+    theme_package: Path | None = None,
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
@@ -1472,6 +1475,15 @@ def patch_ffboot_ultimate(
             raise ValueError("复古肩屏实验补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
         if classic_lcd_mode not in top_lcd_classic.CLASSIC_MODES:
             raise ValueError(f"不支持的复古肩屏模式 {classic_lcd_mode}，可选 {top_lcd_classic.CLASSIC_MODES}")
+    theme_pkg = None
+    theme_data = b""
+    if experimental_open_theme:
+        if not experimental_classic_lcd or classic_lcd_mode == "diag":
+            raise ValueError("开放主题仅支持 experimental_classic_lcd 的 vintage/vintage-always 模式")
+        if theme_package is None:
+            raise ValueError("开启 --experimental-open-theme 必须提供 --theme-package")
+        theme_data = Path(theme_package).read_bytes()
+        theme_pkg = open_theme.parse_theme(theme_data)
     if standby_seconds:
         if standby_seconds not in standby.TIMEOUTS:
             raise ValueError(f"拍摄待机时间应为 {standby.TIMEOUTS} 秒")
@@ -2276,9 +2288,34 @@ def patch_ffboot_ultimate(
                 }
 
             entry2_pack_va = (entry2_cursor + 3) & ~3
+            open_theme_bundle = None
+            open_theme_pack_va = entry2_pack_va
             bitmap_prepare_blob = top_lcd_classic.build_s2_bitmap_prepare(
                 seg1_head_cursor, entry2_pack_va, film_count=film_total,
             )
+            builtin_pack_len = sum(
+                len(top_lcd_classic.fb_lz.lz_compress(top_lcd_classic.assets.render_vintage_film_bitmap(mode_id, with_exposure_bar=True)))
+                for _slot, mode_id, *_rest in top_lcd_classic.active_vintage_specs(film_total)
+            ) + film_total * 4
+            builtin_pack_len = (builtin_pack_len + 3) & ~3
+            if theme_pkg is not None:
+                open_theme_bundle = open_theme.build_open_theme_bundle(
+                    buf,
+                    theme_pkg,
+                    film_total,
+                    entry2_pack_va=entry2_pack_va,
+                    bitmap_prepare_va=0,
+                    package_sha256=hashlib.sha256(theme_data).hexdigest(),
+                    builtin_pack_bytes=builtin_pack_len,
+                )
+                open_theme_pack_va = int(open_theme_bundle["meta"]["entry2_pack_va"], 16)
+                bitmap_prepare_blob = open_theme.build_open_theme_bitmap_prepare(
+                    seg1_head_cursor,
+                    entry2_pack_va,
+                    builtin_film_count=film_total,
+                    theme_resource_count=open_theme_bundle["meta"]["resource_count"],
+                    theme_ptr_table_va=open_theme_pack_va,
+                )
             bitmap_prepare_va = alloc_seg1_head(bitmap_prepare_blob, "CLASSIC_LCD_S2_BITMAP_PREPARE")
             s2_res = top_lcd_classic.build_s2_vintage_bundle(
                 buf,
@@ -2289,9 +2326,17 @@ def patch_ffboot_ultimate(
                 films_for_32x26=films if experimental_top_lcd_film else None,
                 dynamic_toggle=dyn_toggle,
                 with_exposure_bar=True,
+                extra_descriptors=[
+                    (int(info["glyph_id"], 16), 128, 128, top_lcd_classic.S2_DECOMP_BUF_VA)
+                    for info in open_theme_bundle["meta"]["resources"].values()
+                ] if open_theme_bundle else [],
             )
             alloc_seg0_code(s2_res["lookup_code"], "CLASSIC_LCD_LOOKUP_STUBS")
             actual_pack_va = alloc_entry2(s2_res["entry2_pack_blob"], "CLASSIC_LCD_S2_LZ_PACK")
+            if open_theme_bundle is not None:
+                actual_open_theme_pack_va = alloc_entry2(open_theme_bundle["entry2_pack_blob"], "OPEN_THEME_LZ_PACK")
+                if actual_open_theme_pack_va != open_theme_pack_va:
+                    raise ValueError(f"开放主题压缩包地址偏移异常: {actual_open_theme_pack_va:#x} != {open_theme_pack_va:#x}")
             if actual_pack_va != entry2_pack_va:
                 raise ValueError(f"S3 压缩包地址偏移异常: {actual_pack_va:#x} != {entry2_pack_va:#x}")
             base.wr_zero_cave(
@@ -2304,11 +2349,15 @@ def patch_ffboot_ultimate(
             )
             mode_map_va = alloc_seg1_ro(s2_res["mode_map_blob"], "CLASSIC_LCD_S2_MODE_MAP")
             char_tables_va = alloc_seg1_ro(s2_res["char_tables_blob"], "CLASSIC_LCD_S3_CHAR_TABLES")
+            if open_theme_bundle is not None:
+                theme_map_va = alloc_seg1_ro(open_theme_bundle["mode_map_blob"], "OPEN_THEME_MODE_MAP")
             s2_hook_blob, s2_hook_patches = top_lcd_classic.build_s2_dispatch_hook(
                 seg1_head_cursor,
                 mode_map_va,
                 dynamic_toggle=dyn_toggle,
                 char_tables_va=char_tables_va,
+                theme_map_va=theme_map_va if open_theme_bundle else None,
+                theme_first_glyph=open_theme.FIRST_OPEN_THEME_GLYPH if open_theme_bundle else None,
             )
             s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S3_DISPATCH")
             all_lcd_patches = [*s2_res["lookup_patches"], *s2_hook_patches]
@@ -2319,6 +2368,13 @@ def patch_ffboot_ultimate(
             classic_lcd_info["dispatch_hook_bytes"] = len(s2_hook_blob)
             classic_lcd_info["bitmap_prepare_va"] = hex(bitmap_prepare_va)
             classic_lcd_info["bitmap_prepare_bytes"] = len(bitmap_prepare_blob)
+            if open_theme_bundle is not None:
+                classic_lcd_info["open_theme"] = {
+                    **open_theme_bundle["meta"],
+                    "mode_map_va": hex(theme_map_va),
+                    # bundle 构建时 bitmap_prepare 尚未分配，这里回填真实地址
+                    "bitmap_prepare_va": hex(bitmap_prepare_va),
+                }
             classic_lcd_info["menu_switch"] = menu_switch_meta
             merged_32 = s2_res["meta"]["merged_32x26_films"]
 
@@ -2436,6 +2492,11 @@ def main() -> None:
                         help="实验性照片肩屏胶片标识（默认关闭，真机待测）")
     parser.add_argument("--experimental-classic-lcd", action="store_true",
                         help="实验性复古胶卷肩屏补丁（默认关闭，含 22 款 128×128 复古标签与动态原厂切换）")
+    parser.add_argument("--experimental-open-theme", action="store_true",
+                        help="构建时导入 .xh1theme（需与 --experimental-classic-lcd 同用）")
+    parser.add_argument("--theme-package", type=Path, help=".xh1theme 包路径")
+    parser.add_argument("--meta-json", type=Path, default=None,
+                        help="可选：把本次构建的完整元数据（含开放主题地址）写出为 JSON")
     parser.add_argument("--classic-lcd-mode", choices=top_lcd_classic.CLASSIC_MODES, default="vintage",
                         help="配合 --experimental-classic-lcd 使用：vintage（默认，含副屏胶片槽动态切换）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--distinct-effect-help", action="store_true",
@@ -2452,7 +2513,9 @@ def main() -> None:
                                 experimental_top_lcd_film=args.experimental_top_lcd_film,
                                 distinct_effect_help=args.distinct_effect_help,
                                 experimental_classic_lcd=args.experimental_classic_lcd,
-                                classic_lcd_mode=args.classic_lcd_mode)
+                                classic_lcd_mode=args.classic_lcd_mode,
+                                experimental_open_theme=args.experimental_open_theme,
+                                theme_package=args.theme_package)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
     tone = "原厂整数档" if args.stock_tone else "0.5 档"
@@ -2479,6 +2542,9 @@ def main() -> None:
     print(f"  Stage C 坐标 : {json.dumps(info['stage_c'], ensure_ascii=False)}")
     print(f"  Stage A 坐标 : {json.dumps(info['stage_a'], ensure_ascii=False)}")
     print(f"  Stage B 坐标 : {json.dumps(info['stage_b'], ensure_ascii=False)}")
+    if args.meta_json is not None:
+        args.meta_json.parent.mkdir(parents=True, exist_ok=True)
+        args.meta_json.write_text(json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print("=======================================================================")
 
 

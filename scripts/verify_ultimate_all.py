@@ -29,7 +29,8 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
                standby_seconds: int = 0, stock_tone: bool = False,
                tone_main_menu_only: bool = False, experimental_top_lcd_film: bool = False,
                distinct_effect_help: bool = False, experimental_classic_lcd: bool = False,
-               classic_lcd_mode: str = "vintage") -> None:
+               classic_lcd_mode: str = "vintage", experimental_open_theme: bool = False,
+               theme_package: Path | None = None) -> None:
     orig = orig_path.read_bytes()
     out = out_path.read_bytes()
     assert len(orig) == len(out), "镜像长度异常！"
@@ -185,6 +186,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
                     *(["--experimental-top-lcd-film"] if experimental_top_lcd_film else []),
                     *(["--distinct-effect-help"] if distinct_effect_help else []),
                     *(["--experimental-classic-lcd", "--classic-lcd-mode", classic_lcd_mode] if experimental_classic_lcd else []),
+                    *(["--experimental-open-theme", "--theme-package", str(theme_package)] if experimental_open_theme else []),
                 ],
                 check=True,
                 capture_output=True,
@@ -211,10 +213,13 @@ def main() -> None:
     ap.add_argument("--distinct-effect-help", action="store_true")
     ap.add_argument("--experimental-classic-lcd", action="store_true")
     ap.add_argument("--classic-lcd-mode", choices=("vintage", "vintage-always", "diag"), default="vintage")
+    ap.add_argument("--experimental-open-theme", action="store_true")
+    ap.add_argument("--theme-package", type=Path)
     args = ap.parse_args()
     verify_all(args.orig, args.out, args.gfx_dat, args.config, args.standby_seconds,
                args.stock_tone, args.tone_main_menu_only, args.experimental_top_lcd_film,
-               args.distinct_effect_help, args.experimental_classic_lcd, args.classic_lcd_mode)
+               args.distinct_effect_help, args.experimental_classic_lcd, args.classic_lcd_mode,
+               args.experimental_open_theme, args.theme_package)
 
 
 if __name__ == "__main__":

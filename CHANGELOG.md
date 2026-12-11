@@ -5,6 +5,40 @@
 
 ---
 
+## Unreleased — Stage S3T 开放主题（`.xh1theme`）— 离线通过，真机待测，**不发布**
+
+> 本条目**没有发布包，也没有下载链接**。真机验收完成前不发布任何开放主题固件或 APK。
+
+- **`.xh1theme` v1 格式（frozen）**：确定性 ZIP（STORED、固定时间戳 2026-01-01、`external_attr 0x01A40000`、
+  固定条目顺序）+ canonical JSON manifest + SHA256SUMS；128×128 / 1bpp / MSB-first 整屏位图；
+  `exposure_bar=true` 时 `x=0..127, y=84..114` 保留区在**写出端与解析端各独立校验一次**。
+  权威实现 `tools/open_theme_format.py`，编译 / 校验工具 `tools/compile_open_theme.py`
+  （`build` / `lint` / `inspect` / `preview`），单测 `tools/test_open_theme_format.py`（6/6 OK）。
+- **构建时资源导入**：`patch_xh1_open_theme.py` + `patch_xh1_ultimate.py` 的
+  `--experimental-open-theme` / `--theme-package`。自定义 glyph 起址 `0x212`；
+  内置与自定义解压缓存使用不同 tag 命名空间（`slot+1` vs `0x10000000` 或上 `slot+1`），
+  避免相同 slot 造成缓存串图。**不新增菜单项 / NVRAM 字节**，复用 S3 的「复古胶卷肩屏」开关；
+  未映射 MODE 回退内置复古标签，开关关闭或非静态拍照一律走原厂路径。
+- **洞区预算**：`scripts/audit_theme_caves.py` → `pass: true`；`Entry2` 是唯一瓶颈
+  （每资源 `4 B 指针 + LZ77 流`）：本包实际余 10,664 B，典型 22 资源余 5,036 B，
+  **最坏（全部不可压缩）只能装 5 个资源**；`SEG0_CODE` 余 372 B（快启 Stage-B LZ 红线前）、
+  `SEG1_HEAD` 余 476 B、`SEG1_RO` 余 492 B；越界时分配器直接报错而不是写出越界镜像。
+- **离线验证**：`scripts/verify_open_theme.py` → 22 档 **1,336 项通过 / 0 失败**，
+  20 档 **1,328 项通过 / 0 失败**（含 20 档边界）；**7/7 突变被拒绝**（主题 LZ 流损坏、
+  内置 MODE 误绑主题、tag 命名空间塌缩、描述符宽度损坏、回退分支破坏 `r2`、高度回滚越界、
+  快启 Stage-B 空洞污染）；`verify_ultimate_all.py` 8/8 PASS；`build_fastboot.py` 192 KiB
+  五段 LZ77 回环通过；关闭新 flag 时与同配置构建**逐字节一致**。
+- **Link 联动**：Android 端 `Ultimate Link` Display Studio 离线导出同格式主题包
+  （只写本地文件，不连相机、不上传、不写机身、不触碰 PTP 只读白名单）。
+  Kotlin 端解析固件 golden 包后原样重写**逐字节一致**；`:app:testDebugUnitTest` 39 项全绿、
+  `:app:assembleDebug` 成功。**Studio 界面与导出包均未在真机验证。**
+- **后续方向结论（本轮不实现）**：SD 卡动态主题加载 **NO GO**；PTP/MTP 主题同步 **NO GO**；
+  关机常驻 / 休眠显示 **BLOCKED**；HDR / 堆栈 / 无线传输进度联动 **BLOCKED**；
+  新增第二个菜单项 / NVRAM 字节 **NO GO**。
+- [格式规范](docs/research/top-lcd-classic/OPEN_THEME_FORMAT.md) ·
+  [真机清单](docs/research/top-lcd-classic/HARDWARE_CHECKLIST_OPEN_THEME.md) ·
+  [研究记录](docs/research/top-lcd-classic/README.md#七stage-s3t开放主题构建时资源导入)
+
 ## v1.1.6 测试版 (`v1.1.6-beta.1`) — 复古胶卷数据背肩屏（实时光圈/快门/ISO + 菜单开关）
 
 - **Stage S3 复古胶卷肩屏实时曝光三要素**：保留全 22 款原创复古胶卷盒视觉辨识度，底部 `y = 84..114` 升级为三栏复古数据背 **`SHUTTER | F-STOP | ISO`**，实时接入原厂 `0x026A6BE0(2/3/4)`（自动补 `1/`、还原超长曝光 `2'00"`、`BULB`、光圈 `F` 前缀与手动镜 `F---`、`AUTO ISO` 等），经原厂双缓冲差分实现静止 0 刷新、变化无闪烁重绘。

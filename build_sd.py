@@ -21,6 +21,9 @@ def main() -> None:
                         help="构建复古胶卷肩屏实验包（默认关闭，含全 22 款复古胶卷 + 实时光圈/快门/ISO 与屏幕设置原生开关）")
     parser.add_argument("--classic-lcd-mode", choices=("vintage", "vintage-always", "diag"), default="vintage",
                         help="复古肩屏模式：vintage（默认，在「屏幕设置 -> 复古胶卷肩屏」独立开关）/ vintage-always / diag（S1诊断）")
+    parser.add_argument("--experimental-open-theme", action="store_true",
+                        help="构建构建时导入开放主题资源的实验包（默认关闭，需与 --experimental-classic-lcd 同用）")
+    parser.add_argument("--theme-package", type=Path, help="供 --experimental-open-theme 使用的 .xh1theme 包路径")
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
                         help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即全菜单含 Q 菜单同步启用 0.5 档）")
@@ -39,6 +42,8 @@ def main() -> None:
         default_out = f"sd_classic_lcd_{args.classic_lcd_mode}_experimental"
     elif args.experimental_top_lcd_film:
         default_out = "sd_top_lcd_film_experimental"
+    if args.experimental_open_theme:
+        default_out += "_open_theme"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
     output = (args.out or Path(default_out)).resolve()
@@ -58,6 +63,8 @@ def main() -> None:
             distinct_effect_help=args.distinct_effect_help,
             experimental_classic_lcd=args.experimental_classic_lcd,
             classic_lcd_mode=args.classic_lcd_mode,
+            experimental_open_theme=args.experimental_open_theme,
+            theme_package=args.theme_package,
         )
         shutil.copyfile(stock_sys, staging / "ffsys.bin")
         sys_digest = hashlib.sha256((staging / "ffsys.bin").read_bytes()).hexdigest()
@@ -77,6 +84,8 @@ def main() -> None:
             print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO）：可在「屏幕设置 → 复古胶卷肩屏」随时开关，关闭即 100% 切回原厂专业肩屏。")
         else:
             print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO，静态拍照 P/S/A/M 始终显示）。")
+    if args.experimental_open_theme:
+        print(f"开放主题实验包：已嵌入 {args.theme_package}，离线构建，真机待测。")
     if args.distinct_effect_help:
         print("效果菜单使用强 / 弱 / 关独立说明。")
 

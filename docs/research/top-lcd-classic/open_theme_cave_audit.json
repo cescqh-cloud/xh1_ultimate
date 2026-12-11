@@ -1,0 +1,46 @@
+{
+  "stock_sha256": "fb00fe1ad3b76ed228fe949d2cf4479a9b6307ca7cbfd8829c6179cb28f063c0",
+  "baseline_sha256": "39151396de3f611b6147c68cec15eb258d0bb7c70410ccf0a792021a05bacd2b",
+  "package_sha256": "b339ac89437a53cac1d74b2e17c8e325f67768a9b304ac44acfa96b530cf6c28",
+  "resource_count": 1,
+  "max_resources": 22,
+  "theme_lz_streams_bytes": 264,
+  "theme_raw_bitmaps_bytes": 2048,
+  "entry2": {
+    "s3_end": "0x78d50c",
+    "projected_end": "0x78ec14",
+    "projected_end_actual_package": "0x78d618",
+    "projected_end_worst_case": "0x798564",
+    "limit": "0x78ffc0",
+    "headroom": 5036,
+    "headroom_actual_package": 10664,
+    "headroom_worst_case": -34212,
+    "projection_basis": "max_resources=22 指针 4 B/资源 + LZ77 流；typical 用本包最长流 264 B 外推，worst_case 用 2048 B（不可压缩）",
+    "worst_case_max_resources": 5
+  },
+  "seg0_code": {
+    "s3_end": "0xe78c80",
+    "projected_end": "0xe78d4c",
+    "stage_b_lz_start": "0xe78ec0",
+    "headroom": 372,
+    "stage_b_end": "0xe78fe0"
+  },
+  "seg1_head": {
+    "s3_end": "0x156dcc0",
+    "projected_end": "0x156de04",
+    "limit": "0x156dfe0",
+    "headroom": 476
+  },
+  "seg1_ro": {
+    "s3_end": "0x1bab3b8",
+    "projected_end": "0x1bab3d4",
+    "limit": "0x1bab5c0",
+    "headroom": 492
+  },
+  "custom_glyph_range": {
+    "first": "0x212",
+    "last": "0x227"
+  },
+  "entry2_worst_case_fits": true,
+  "pass": true
+}

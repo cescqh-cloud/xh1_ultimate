@@ -421,6 +421,7 @@ def build_s2_vintage_bundle(
     films_for_32x26: list[dict] | None = None,
     dynamic_toggle: bool = True,
     with_exposure_bar: bool = True,
+    extra_descriptors: list[tuple[int, int, int, int]] | None = None,
 ) -> dict:
     """构建 S3 全套复古胶卷 + 实时曝光字模资源：
     - SEG0_TAIL_CAVE：扩展描述符表（0x1E5..0x1FA 胶卷底图 + 0x1FB..0x211 23 个静态 11px 曝光字模
@@ -436,6 +437,10 @@ def build_s2_vintage_bundle(
         last_glyph = FIRST_EXP_GLYPH + len(assets.EXPOSURE_FONT_SPECS) - 1
     else:
         last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
+    extra_descriptors = list(extra_descriptors or [])
+    for gid, w, h, ptr in extra_descriptors:
+        if gid > last_glyph:
+            last_glyph = gid
     slot_count = last_glyph - first_glyph + 1
 
     # 1. 构建 SEG0_TAIL_CAVE（描述符表 + 可选 32×26 胶片位图 + 23 个静态曝光字模）
@@ -467,6 +472,11 @@ def build_s2_vintage_bundle(
             ptr = alloc_seg0_tail(gbytes)
             struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, gw, assets.EXPOSURE_FONT_HEIGHT, 0, ptr)
             exp_glyph_meta[ch] = {"glyph_id": hex(gid), "w": gw, "h": assets.EXPOSURE_FONT_HEIGHT, "bitmap_va": hex(ptr)}
+
+    for gid, w, h, ptr in extra_descriptors:
+        if (gid - first_glyph) * 8 + 8 > len(desc_bytes):
+            raise ValueError(f"扩展 glyph {gid:#x} 超出描述符表范围")
+        struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, w, h, 0, ptr)
 
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
     mode_to_slot = bytearray([0xFF] * 25)
@@ -646,6 +656,8 @@ def build_s2_dispatch_hook(
     dynamic_toggle: bool = True,
     char_tables_va: int | None = None,
     nvram_switch_va: int = CLASSIC_LCD_NVRAM_VA,
+    theme_map_va: int | None = None,
+    theme_first_glyph: int | None = None,
 ) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """构建 Stage S3 复古胶卷 + 实时快门/光圈/ISO + 独立菜单开关调度汇编桩。
 
@@ -719,9 +731,34 @@ def build_s2_dispatch_hook(
     load_u32(1, S2_BASE_TPL_VA)
     emit(arm.enc_mov_imm(2, TEMPLATE_SIZE))
     branch(NATIVE_MEMCPY_VA, link=True)   # bl   memcpy(sp, S2_BASE_TPL_VA, 84)
-    emit(arm.enc_movw(3, FIRST_CLASSIC_GLYPH))
-    emit(0xE0833004)                      # add  r3, r3, r4        ; glyph_id = 0x1E5 + slot_idx
-    emit(0xE58D3004)                      # str  r3, [sp, #4]
+    if theme_map_va is not None or theme_first_glyph is not None:
+        if theme_map_va is None or theme_first_glyph is None:
+            raise ValueError("开放主题 MODE 映射与首 glyph 必须同时提供")
+        # 主题命中分支。注意此时 r3 已被内置 mode_map 覆盖，必须重新载入拍摄上下文才能再读 MODE；
+        # 且此处已 push {r4..r8,lr} / sub sp,#88，绝不能再尾调用原厂（栈与 r0..r2 均已破坏），
+        # 因此越界与未命中一律回退内置 vintage glyph。
+        load_u32(3, 0x012F170C)
+        emit(0xE5933000)                     # ldr  r3, [r3]         ; ctx
+        emit(0xE5D3C06F)                     # ldrb ip, [r3, #0x6F]  ; live MODE
+        emit(arm.enc_cmp_imm8(12, 24))
+        branch("builtin_glyph", cond=8)      # bhi  builtin_glyph (MODE 越界 -> 内置)
+        load_u32(3, theme_map_va)
+        emit(0xE7D3C00C)                     # ldrb ip, [r3, ip]      ; custom slot
+        emit(arm.enc_cmp_imm8(12, 0xFF))
+        branch("builtin_glyph", cond=0)      # beq  builtin_glyph (主题未映射 -> 内置)
+        emit(0xE1A0500C)                     # mov  r5, ip            ; r5 = custom slot
+        load_u32(3, theme_first_glyph)
+        emit(0xE0833005)                     # add  r3, r3, r5        ; glyph_id = 0x212 + custom slot
+        branch("glyph_ready")
+        mark("builtin_glyph")
+        load_u32(3, FIRST_CLASSIC_GLYPH)
+        emit(0xE0833004)                     # add  r3, r3, r4        ; glyph_id = 0x1E5 + builtin slot
+        mark("glyph_ready")
+        emit(0xE58D3004)                     # str  r3, [sp, #4]      ; 提交 glyph_id 到基准模板
+    else:
+        emit(arm.enc_movw(3, FIRST_CLASSIC_GLYPH))
+        emit(0xE0833004)                      # add  r3, r3, r4        ; glyph_id = 0x1E5 + slot_idx
+        emit(0xE58D3004)                      # str  r3, [sp, #4]
     emit(0xE1A0000D)                      # mov  r0, sp
     branch(NATIVE_ENQUEUE_VA, link=True)  # bl   0x0265AFFC(sp)
 

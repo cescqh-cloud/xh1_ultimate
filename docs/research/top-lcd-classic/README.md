@@ -3,6 +3,8 @@
 > **S1 真机 PASS / GO（用户交接确认）；S2 全 22 款已构建并通过离线验证，真机待测。**
 >
 > 2026-12-09 复核：真机结论只继承用户对 S1 的确认，本次未附原始照片或测试日期。S2 的 ARM、像素、SPI 与快启回环结果均为离线证据，不能代替 S2 真机验收。
+>
+> **2026-12-10 追加**：Stage S3T「开放主题」已实现并通过离线验证，**真机待测**；本文件第六节之前的 S2/S3E 结论与哈希未做任何改动。S3T 详见 [第七节](#七stage-s3t开放主题构建时资源导入) · [格式规范](OPEN_THEME_FORMAT.md) · [真机清单](HARDWARE_CHECKLIST_OPEN_THEME.md)。
 
 ![S1 四级诊断图案离线 ARM 仿真预览（非真机照片）](s1_offline_preview.png)
 
@@ -214,3 +216,169 @@ $Fwup = 'E:\富士胶片模拟\analysis\FWUP0015.DAT'
    - `22film_s1_diag`：2,178 / 2,178 PASS，5/5 突变拒绝；
    - 既有全量回归 `scripts/verify_ultimate_all.py`：8/8 PASS（含 `--config-json` 比特级回环）；
    - 快启秒开机打包 `build_fastboot.py`：`ffboot.bin` 仅 **196,608 B（192 KiB）**，尾址 `0x02F6A4`（距内核边界 `0x40000` 余 67,932 B），5 段 LZ77 回环校验通过。
+
+---
+
+## 七、Stage S3T：开放主题（构建时资源导入）
+
+在 S3 的复古胶卷肩屏与原生开关基础上，S3T 增加**用户自定义肩屏主题**：把自备图片转成
+128×128、1bpp、MSB-first 位图，打包成 `.xh1theme` v1，由固件构建链**在构建时**导入。
+
+![S3T 开放主题离线 ARM 仿真预览（非真机照片）](open_theme_preview.png)
+
+> **离线通过，真机待测。** 本节全部结论均为 Unicorn ARMv7 仿真与字节级回环证据，
+> 不构成真机验收，也不构成发布依据。
+
+### 1. 设计边界
+
+- **仅构建时导入。** `.xh1theme` 是 `build_sd.py` / `patch_xh1_ultimate.py` 的输入；
+  相机**不**在运行时从 SD 卡读取主题包，**不**通过 PTP/MTP 接收主题包。
+- **0 字节写入机身 Flash。** 主题资源只进 SD 启动镜像 `ffboot.bin`。
+- **不新增菜单项 / NVRAM 字节。** 复用 S3 原生「复古胶卷肩屏」开关（`item_id = 0x030`、`+0x0F22`）。
+- **整屏资源。** 主题是完整 128×128 位图，固件不做运行时任意矩形合成；曝光叠层仍由机身绘制。
+- **新 flag 关闭时输出与同配置 HEAD 构建逐字节一致**（已复核，见 §5）。
+
+### 2. 运行时选择与回退
+
+| 条件 | 肩屏行为 |
+| --- | --- |
+| 复古胶卷肩屏开关 = 关 | 100% 原厂专业参数肩屏 |
+| 开关 = 开，非静态拍照 / 录像 / 回放 / 菜单 / 非 P·S·A·M / 空上下文 / 未知 MODE | 原厂路径 |
+| 开关 = 开，MODE 命中主题映射 | **主题位图**（`exposure_bar=true` 时叠加实时快门 / 光圈 / ISO） |
+| 开关 = 开，MODE 未映射 | 内置 vintage 标签（现有 S2/S3 行为，不变） |
+
+调度钩子在任何越界 / 未映射 / 空指针情况下都跳回内置 glyph 分支，**不做部分绘制**。
+
+### 3. 资源布局
+
+| 项 | 值 |
+| --- | --- |
+| 自定义 glyph 起址 | `0x212`（紧接 S3 曝光字模 `0x1FB..0x211`） |
+| 描述符 | 8 B/资源（`<u8 128, u8 128, u16 0, u32 0x030DB300>`），写入 `SEG0_TAIL_CAVE` |
+| Entry2 指针表 + LZ77 流 | 紧跟内置 vintage 包之后；demo 包 `0x78d510` / 268 B |
+| MODE→slot 映射 | 25 B + 3 B 填充（`0xFF` = 未映射），写入 `SEG1_RO_CAVE`（demo `0x1baaecc`） |
+| 解压缓冲 | `0x030DB300..0x030DBB00`，与内置共用 |
+| 缓存 tag `0x030DB2FC` | 内置 `slot + 1`；自定义 `0x10000000` 或上 `slot + 1` |
+
+**tag 命名空间分离**是本阶段的关键修复：若内置与自定义共用 `slot+1`，相同 slot 编号会让
+消费者误判缓存命中，导致「内置图 ⇄ 主题图」互相串图。离线验证专门包含
+`cache_tag_namespace`（22 项）与 `fast_switch_no_cross_contamination`（4 项）。
+
+### 4. 格式与工具
+
+| 文件 | 作用 |
+| --- | --- |
+| [OPEN_THEME_FORMAT.md](OPEN_THEME_FORMAT.md) | 冻结的 v1 规范（容器、manifest、摘要、拒绝清单、空间预算） |
+| `tools/open_theme_format.py` | 格式权威实现：解析、严格校验、确定性 ZIP 写出 |
+| `tools/compile_open_theme.py` | `build` / `lint` / `inspect` / `preview` |
+| `tools/test_open_theme_format.py` | 6 项单测（正常包、CRC 损坏、版本 / 固件 / 尺寸错误、越界资源、重复 MODE、曝光区污染、profile mask、路径穿越） |
+| `patch_xh1_open_theme.py` | 构建期资源导入：描述符、LZ77 包、MODE 映射、双区间解压桩 |
+| `scripts/audit_theme_caves.py` | 洞区与空间预算审计 |
+| `scripts/verify_open_theme.py` | Unicorn ARMv7 离线验证 + 突变拒绝 |
+| `examples/open_theme/` | golden vector：`demo.theme.json` / `demo.xh1theme` / `demo_preview.png` / `SHA256SUMS.txt` |
+
+golden 包 `examples/open_theme/demo.xh1theme`（3,081 B）SHA-256
+`b339ac89437a53cac1d74b2e17c8e325f67768a9b304ac44acfa96b530cf6c28`，只映射 **MODE 19（NC）**——
+这样同一张卡可同时验证「命中」与「未命中」两条路径。
+
+### 5. 离线验证（2026-12-10）
+
+| 项目 | 结果 |
+| --- | --- |
+| 格式单测 | `python -m unittest tools/test_open_theme_format.py` → **6/6 OK** |
+| 洞区审计 | [open_theme_cave_audit.json](open_theme_cave_audit.json) → `pass: true`，22 资源上限投影下四处洞区全部有余量 |
+| 22 档主题构建 | `797428e1a3b173f05e500190f30d9f5e72421437163cfb918c01186189f7d46c` → **1,336 项通过，0 失败** |
+| 20 档主题构建 | `917590dd488bd2321d2e866b6bdac060c545f8fecc5875fc0452592f74225cf6` → **1,328 项通过，0 失败**（含 `film20_boundary_native: 2`） |
+| 突变拒绝 | **7/7**（主题 LZ 流损坏、内置 MODE 误绑主题、tag 命名空间塌缩、自定义描述符宽度损坏、回退分支破坏 `r2`、高度回滚越界、快启 Stage-B 空洞污染） |
+| 无 flag 基线 | `332985595af27dc778dd8bb6cb15b9e64ec76b39cdfb3278b288abfa91da746a` — 关闭 `--experimental-open-theme` 与关闭 classic 的同配置构建**逐字节一致** |
+| 全量回归 | `scripts/verify_ultimate_all.py` **8/8 PASS**（含 `--config-json` 比特级回环） |
+| 快启回环 | `build_fastboot.py` → `ffboot.bin` **196,608 B（192 KiB）**，SHA-256 `73cf570d0a669364d57a598a4409f1c818f2cddca22b43c0790b525dcbe9ff94`，5 段 LZ77 回环通过 |
+
+22 档构建布局：内置包 `0x78a9f0` / 11,040 B，主题包 `0x78d510` / 268 B，
+内置 MODE 映射 `0x1baadb0`，主题 MODE 映射 `0x1baaecc`，调度钩子 `0x156d9ac`，
+解压桩 `0x156d8bc`，描述符 `0x10eb8b8`，`Entry2` 尾址 `0x78d61b`。
+
+覆盖范围包括：原厂字模表完好、`Entry2` 安全线、快启 Stage-B 空洞全零、运行时缓冲镜像内为零、
+主题指针表与 manifest 一致、LZ77 回环、自定义描述符 128×128、曝光保留区空白、
+**未新增菜单 / NVRAM（5 项）**、调度 glyph 选择（88 项）、队列提交（22 项）、
+消费者解压精确（22 项）、逐像素精确（22 项）、SPI 打包与反色（22 项）、
+tag 命名空间（22 项）、未知 MODE 原厂回退（936 项）、快速切换无串图、
+曝光边界、开关关闭回原厂（21 项）、录像 / UI 状态 / 非 P·S·A·M / 空上下文原厂路径、
+基线差分、profile mask 遵循、延迟消费、生产者不改写活动位图、寄存器 / CPSR 保护。
+
+### 6. 洞区预算
+
+`Entry2` 的占用取决于**位图压缩率**，因此区分三种情形；另三块只随资源数线性增长。
+
+| 洞区 / 情形 | S3 结束 | 投影结束 | 上限 | 余量 |
+| --- | --- | --- | --- | ---: |
+| `Entry2` · 本包实际（1 资源，264 B 流） | `0x78d50c` | `0x78d618` | `0x78ffc0` | **10,664 B** |
+| `Entry2` · 典型 22 资源（每资源 264 B 流） | `0x78d50c` | `0x78ec14` | `0x78ffc0` | **5,036 B** |
+| `Entry2` · 最坏 22 资源（每资源 2,048 B 不可压缩） | `0x78d50c` | `0x798564` | `0x78ffc0` | **−34,212 B（装不下）** |
+| `SEG0_CODE` | `0xe78c80` | `0xe78d4c` | `0xe78ec0`（Stage-B LZ） | **372 B** |
+| `SEG1_HEAD` | `0x156dcc0` | `0x156de04` | `0x156dfe0` | **476 B** |
+| `SEG1_RO` | `0x1bab3b8` | `0x1bab3d4` | `0x1bab5c0` | **492 B** |
+
+自定义 glyph 区间 `0x212..0x227`；审计 `pass: true`（仅判定「按本包压缩率外推 22 资源」可行）。
+
+**`Entry2` 是唯一瓶颈**：每资源 `4 B 指针 + LZ77 流`。22 个资源全部装满要求**平均流长 ≤ 492 B**；
+全黑 / 全白位图约 20 B，手写线条图约 264 B，照片 / 噪点类可接近 2,048 B。
+**最坏情形下 `Entry2` 只能装 5 个资源**（`worst_case_max_resources: 5`）——这是洞区硬边界，不是实现缺陷。
+分配器 `wr_zero_cave` 越界即报错，构建失败而不是写出越界镜像。
+
+### 7. 可复现命令
+
+```bash
+python -m unittest tools/test_open_theme_format.py -v
+python tools/compile_open_theme.py build --source examples/open_theme/demo.theme.json \
+    --out examples/open_theme/demo.xh1theme --preview examples/open_theme/demo_preview.png
+python tools/compile_open_theme.py lint    --package examples/open_theme/demo.xh1theme
+python tools/compile_open_theme.py inspect --package examples/open_theme/demo.xh1theme
+python scripts/audit_theme_caves.py --stock <stock>/ffboot.bin --baseline <baseline>/ffboot.bin \
+    --package examples/open_theme/demo.xh1theme --max-resources 22 \
+    --output docs/research/top-lcd-classic/open_theme_cave_audit.json
+python build_sd.py --stock-sd <stock> --gfx-dat <GXUP0001.DAT> --out <out> \
+    --experimental-classic-lcd --experimental-open-theme \
+    --theme-package examples/open_theme/demo.xh1theme
+python scripts/verify_open_theme.py --stock <stock>/ffboot.bin --baseline <baseline>/ffboot.bin \
+    --image <out>/ffboot.bin --theme-package examples/open_theme/demo.xh1theme \
+    --output docs/research/top-lcd-classic/open_theme_verification.json \
+    --preview docs/research/top-lcd-classic/open_theme_preview.png
+python scripts/verify_ultimate_all.py --orig <stock>/ffboot.bin --out <out>/ffboot.bin \
+    --gfx-dat <GXUP0001.DAT> --config xh1_ultimate_22_experimental.json --standby-seconds 30 \
+    --experimental-classic-lcd --experimental-open-theme \
+    --theme-package examples/open_theme/demo.xh1theme
+python build_fastboot.py --stock-sd <stock> --fwup-dat <FWUP0015.DAT> --target-boot <out>/ffboot.bin --out <fastboot-out>
+```
+
+`--experimental-open-theme` 必须与 `--experimental-classic-lcd` 同开，且 `--classic-lcd-mode`
+不得为 `diag`，否则直接报错。
+
+### 8. Link 联动（Ultimate Link Display Studio）
+
+Android 端 `Ultimate Link` 提供离线 **Display Studio**：把自备图片转成 128×128 1bpp 位图并
+导出 `.xh1theme` 到本地文件。**只写本地文件——不连相机、不上传、不写机身、不触碰 PTP 只读白名单。**
+
+- 格式实现：`theme/ThemePackage.kt` + `theme/ThemeImageCodec.kt`（纯 Kotlin，零新依赖）。
+- 互认证据：Link 测试资源原样拷贝固件 golden 包；`ThemePackageTest` 的
+  `goldenRepacksByteIdentically` 证明「解析 golden → Kotlin `ThemeCodec.pack` 重写 → 逐字节一致」。
+- Link 侧验证（2026-12-10）：`:app:testDebugUnitTest` **39 项全绿**（`ThemePackageTest` 17、
+  `ThemeImageCodecTest` 15、既有 `FujiWifiProtocolTest` 7，无回归）；`:app:assembleDebug` 成功。
+- **未验证**：Studio 界面未在真机 / 模拟器操作过；导出包未在 X-H1 2.15 真机显示过。
+
+### 9. 后续方向研究结论（本轮不实现代码）
+
+| 方向 | 结论 | 依据 |
+| --- | --- | --- |
+| **SD 卡动态主题加载** | **NO GO** | 相机运行时没有任何从 SD 读取自定义字模资源的安全入口；原厂字模表 `0x0102D724` 在 seg0 常驻且零引用洞区已被审计占用，运行时读卡引入文件系统依赖、启动时序与快启包冲突。构建时导入是当前唯一可验证路径。 |
+| **PTP / MTP 主题同步** | **NO GO** | 主题必须随固件镜像一起进 SD 启动包，PTP 侧没有写入 `ffboot.bin` 的通道；Link 侧 PTP 白名单为只读，写机身方案另需固件写入能力，风险与本阶段边界冲突。 |
+| **关机常驻 / 休眠显示** | **BLOCKED** | 需先确认 DotLCD 任务在关机态是否仍被供电与调度；S2/S3 均未验证关机态肩屏行为。列为真机研究项，不在本轮实现。 |
+| **HDR / 堆栈 / 无线传输进度联动** | **BLOCKED** | 与肩屏模板队列的耦合未验证；HDR 自身三帧合成在机内尚未打通，联动缺乏前置条件。 |
+| **新增第二个菜单项 / NVRAM 字节** | **NO GO** | 复用现有开关即可覆盖全部状态；新增 NVRAM 字节会引入 C1–C7 与复位污染面，风险高于收益。 |
+
+### 10. 阶段结论
+
+- **S3T：离线 GO（22 档 1,336 项 + 20 档 1,328 项 Unicorn ARMv7 仿真、7/7 突变拒绝、
+  无 flag 基线逐字节一致、8/8 全量回归、192 KiB 快启 5 段回环），真机待测。**
+- 真机验收清单：[HARDWARE_CHECKLIST_OPEN_THEME.md](HARDWARE_CHECKLIST_OPEN_THEME.md)。
+- **真机 PASS 之前不发布**任何开放主题固件或 APK。

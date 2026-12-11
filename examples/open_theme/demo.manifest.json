@@ -1,0 +1,44 @@
+{
+  "format": "xh1-open-theme",
+  "version": 1,
+  "name": "handwritten-demo",
+  "firmware": {
+    "model": "X-H1",
+    "version": "2.15",
+    "profiles": [
+      20,
+      22
+    ]
+  },
+  "canvas": {
+    "width": 128,
+    "height": 128,
+    "bit_depth": 1,
+    "msb_first": true
+  },
+  "options": {
+    "exposure_bar": true,
+    "exposure_rect": [
+      0,
+      84,
+      128,
+      31
+    ]
+  },
+  "fallback": {
+    "disabled": "stock",
+    "unmapped_mode": "builtin_vintage"
+  },
+  "resources": [
+    {
+      "id": 1,
+      "kind": "film_bitmap",
+      "mode_id": 19,
+      "film_count_mask": 3,
+      "file": "resources/1.bin",
+      "raw_size": 2048,
+      "crc32": "c019421a",
+      "sha256": "57a10e18f6a6015047a84d276f22c4ef155a73edc29be330bb9050b8debe7c96"
+    }
+  ]
+}
