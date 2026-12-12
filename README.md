@@ -5,34 +5,34 @@
 > [!IMPORTANT]
 > 本项目为非官方社区项目。请先备份照片和设置，使用独立测试卡。不要把启动文件放进机身固件升级流程。[使用说明与回退](#从测试卡启动和返回原厂) · [免责声明](#免责声明)
 
-## v1.1.6-beta.2 · 28 款胶片模拟
+## v1.1.6-beta.2 · 29 款胶片模拟
 
-**2026 年 12 月 12 日发布的测试版。** 本版在理光 27 档的基础上加入 HASSELBLAD 日光实验档，更新了 WA / AA 半按白平衡处理，并为快启包加入 VPB-XH1 增能手柄适配。已通过离线检查，合并版的裸机和手柄启动仍待真机验证。
+**2026 年 12 月 12 日发布的测试版。** 本版保留 EB 漂白旁路、6 款理光模拟和 HASSELBLAD 日光实验档，更新了 WA / AA 半按白平衡处理，并为快启包加入 VPB-XH1 增能手柄适配。已通过离线检查，合并版的裸机和手柄启动仍待真机验证。
 
-**升级前请留意 EB。** 两个 28 款启动包都保留原厂 ETERNA，但原来 EB（ETERNA Bleach Bypass）的位置已改为理光正片 PF。依赖 EB 的配方请继续使用 [beta.1 的 22 款版](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.1)。
+**已下载过 28 款版的用户请重新下载。** 本页和原 beta.2 下载地址均已更新。现在菜单中依次有 ETERNA、ETERNA BLEACH BYPASS（EB）和 POSITIVE FILM（PF）。EB 沿用 22 款版的配方与编号。若之前在 27 或 28 款版保存了 PF，升级后请在当前设置、C1–C7 及胶片包围中重新选择 PF。
 
 | 下载 | 适用场景 |
 | --- | --- |
-| [快启包 · 188 KiB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_fastboot.zip) | 优先试用。裸机和带 VPB-XH1 的机身使用同一包。 |
-| [完整包 · 51.2 MB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_full.zip) | 同一套 28 款配置，使用完整 SD 加载流程，便于对照快启问题。 |
+| [快启包 · 192 KiB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_fastboot.zip) | 优先试用。裸机和带 VPB-XH1 的机身使用同一包。 |
+| [完整包 · 51.2 MB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_full.zip) | 同一套 29 款配置，使用完整 SD 加载流程，便于对照快启问题。 |
 | [构建源码与资料](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_Builder.zip) | 含脚本、参数、预览图、构建和验证说明。原厂固件需自行准备。 |
 
-表中大小指解压后的 `ffboot.bin`。选择其中一个启动包，把**同一包**的 `ffboot.bin` 和 `ffsys.bin` 放到 FAT32、MBR 测试卡根目录。关机并断开 USB，向内按住后指令拨盘和机顶背光键，再拨至 ON。
+表中大小指解压后的 `ffboot.bin`。旧版快启为 188 KiB，完整包请按 [SHA-256](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/SHA256SUMS.txt) 区分。选择其中一个启动包，把**同一包**的 `ffboot.bin` 和 `ffsys.bin` 放到 FAT32、MBR 测试卡根目录。关机并断开 USB，向内按住后指令拨盘和机顶背光键，再拨至 ON。
 
-[发布说明](docs/releases/v1.1.6-beta.2.md) · [下载页及校验值](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.2) · [离线验证](docs/research/v1.1.6-beta.2/README.md) · [构建指南](BUILD.md#构建日光实验版) · [稳定版 v1.1.5](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.5)
+[发布说明](docs/releases/v1.1.6-beta.2.md) · [下载页及校验值](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.2) · [离线验证](docs/research/v1.1.6-beta.2/README.md) · [离线资料包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_Docs.zip) · [构建指南](BUILD.md#构建-29-款发布包) · [稳定版 v1.1.5](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.5)
 
-### HASSELBLAD 与复古肩屏
+### EB、理光正片和哈苏
 
 在 **图像质量设置 → 胶片模拟** 中，`HASSELBLAD` 排在 `RICOH B&W` 之后、`ACROS` 之前。主菜单、Q 菜单和拍摄页使用翼形 **H**，复古肩屏保留 **HN**。在 **设置 → 屏幕设置 → 复古胶卷肩屏** 中可切换回原厂布局。
 
-![翼形 H 在菜单和 Q 格的离线预览，以及 HN 复古肩屏](docs/research/v1.1.6-beta.2/wing-h.png)
+![EB、PF、翼形 H 的菜单、Q 格及复古肩屏预览](docs/research/v1.1.6-beta.2/eb-pf-hn.png)
 
 HN 为第三方日光参考的实验拟合。在一组室内对照中，相比 PROVIA，HN 的中间调更亮，红色偏玫红，黄色更鲜明，蓝色略偏紫。单组观察无法说明与哈苏相机的色彩匹配程度。[颜色来源、局限与对照方法](docs/research/hn-daylight-test.md)
 
 <details>
-<summary>展开查看 28 款肩屏封面</summary>
+<summary>展开查看 29 款肩屏封面</summary>
 
-![28 款肩屏底图与演示曝光参数](docs/research/v1.1.6-beta.2/classic-lcd-28.png)
+![29 款肩屏底图与演示曝光参数](docs/research/v1.1.6-beta.2/classic-lcd-29.png)
 
 </details>
 
@@ -40,7 +40,8 @@ HN 为第三方日光参考的实验拟合。在一组室内对照中，相比 P
 
 - **22 款**是 `build_sd.py` 的默认配置，保留 ETERNA Bleach Bypass（EB）。[beta.1 历史说明](docs/releases/v1.1.6-beta.1.md)
 - **27 款**通过 `--ricoh` 选择。理光正片 PF 使用 EB 的位置，另有负片 NF、鲜艳 RV、复古 RT、标准 RS 和黑白 BW。[社区贡献](docs/research/community-27-film-v116/README_改动说明.md)
-- **28 款**通过 `--natural-color` 选择。保留独立 REALA ACE，追加 HN。beta.2 发布包使用内置肩屏，未启用实验开放主题。
+- **28 款**通过 `--natural-color` 选择。保留独立 REALA ACE，追加 HN。与 27 款相同，该历史配置由 PF 占用 EB 的位置。
+- **29 款**通过 `--all-films` 选择。当前 beta.2 快启和完整包都使用此配置。EB 和 PF 各有独立档位，使用内置肩屏，未启用开放主题。
 - **白平衡**在普通 P/S/A/M 取景和静态成像中共用暖光补偿。WA 偏向中性白色，AA 保留环境暖色。原厂测量和校准继续生效，半按时仍可能发生重新测量。
 - **手柄快启**移植自 [PR #2](https://github.com/cescqh-cloud/xh1_ultimate/pull/2)。发布的快启包已启用 `--force-boot-source 1`。完整包无需这个参数。
 
@@ -92,7 +93,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 | 模块 | 核心功能 | 覆盖范围与细节 |
 | --- | --- | --- |
-| **beta.2 的 28 款胶片** | 16 款原厂、NC、NN、RA、FC、P4、6 款理光和 HN | 照片 Q 菜单和三组胶片包围列表各 28 项，复古肩屏支持全部 28 款 |
+| **beta.2 的 29 款胶片** | 16 款原厂、NC、EB、NN、RA、FC、P4、6 款理光和 HN | 照片 Q 菜单和三组胶片包围列表各 29 项，复古肩屏支持全部 29 款 |
 | **22 款基础配置** | 16 款原厂、NC、EB、NN、RA、FC、P4 | 仍可单独构建，详见 [BUILD.md](BUILD.md) |
 | **v1.1.4 肩屏标识** | P/S/A/M 的 NC / EB / NN / RA / FC / P4 固定标识 | 复用 32×26 原图标位；原厂 16 款、录像及未知回退保留；构建开关默认关闭 |
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
@@ -107,7 +108,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 ## 胶片滤镜的原理
 
-在 beta.2 的 28 款配置中，12 款扩展胶片各有独立编号。相机按所选模式读取矩阵和曲线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射与转换](patch_xh1_ultimate.py) · [理光配置](xh1_ultimate_27_ricoh.json) · [HN 参数](xh1_natural_color_experimental.json)
+在 beta.2 的 29 款配置中，13 款扩展胶片各有独立编号。相机按所选模式读取矩阵和曲线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射与转换](patch_xh1_ultimate.py) · [理光配置](xh1_ultimate_27_ricoh.json) · [HN 参数](xh1_natural_color_experimental.json)
 
 - **3×3 色彩矩阵（`matrix_q10`）** 用 9 个系数重新混合红、绿、蓝通道，改变色相和饱和度。系数采用 Q10 定点格式，`1024` 代表 `1.0`。
 - **RGB 三通道曲线（`curves_rgb`）** 为每个通道保存 28 个控制点，可分别调整暗部、中间调和高光的反差与色彩倾向。
@@ -133,7 +134,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 ```text
 xh1_ultimate/
-├── build_sd.py                  # 构建 22、27 或 28 款完整 SD 启动包
+├── build_sd.py                  # 构建 22、27、28 或 29 款完整 SD 启动包
 ├── build_fastboot.py            # 快启包构建、可选手柄适配与回环校验
 ├── patch_xh1_ultimate.py        # 终极全能构建脚本（Base 20胶片 + Stage C + Stage A + Stage B）
 ├── patch_xh1_film_suite.py      # 独立 20 胶片基线与 OpenVG GVFF / ARMv7 公共库
@@ -147,6 +148,7 @@ xh1_ultimate/
 ├── xh1_ultimate_22_experimental.json  # 22 款默认配置
 ├── xh1_ultimate_27_ricoh.json    # 27 款理光配置
 ├── xh1_natural_color_experimental.json # 在 27 款基础上追加 HN
+├── xh1_ultimate_29.json          # 保留 EB，PF 另设独立档位
 ├── tools/
 │   ├── fw_tools.py              # 轻量 ARMv7 反汇编辅助工具
 │   ├── open_theme_format.py     # .xh1theme v1 格式权威实现（解析 / 校验 / 确定性写出）
@@ -280,7 +282,7 @@ python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
 
 ### 运行离线验收
 
-beta.2 的 28 款镜像和手柄快启检查见 [验证记录](docs/research/v1.1.6-beta.2/README.md)。下面的命令用于上文单独构建的 22 款主菜单半档配置。
+beta.2 的 29 款镜像和手柄快启检查见 [验证记录](docs/research/v1.1.6-beta.2/README.md)。下面的命令用于上文单独构建的 22 款主菜单半档配置。
 
 ```bash
 python -m pip install unicorn

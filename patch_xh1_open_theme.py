@@ -32,7 +32,7 @@ def first_theme_glyph(film_count: int) -> int:
 
 
 def active_theme_resources(package: ThemePackage, film_count: int) -> list[tuple[int, bytes]]:
-    """按主题文件的档位筛选资源。27/28 档沿用 22 档主题，新增模式使用内置封面。"""
+    """按主题文件的档位筛选资源。27/28/29 档沿用 22 档主题，新增模式使用内置封面。"""
     if film_count not in classic.assets.VINTAGE_FILM_COUNTS:
         raise ValueError(f"无法识别的胶片档位: {film_count}")
     selected: list[tuple[int, bytes]] = []

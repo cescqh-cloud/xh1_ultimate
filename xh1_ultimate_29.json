@@ -1,0 +1,4 @@
+{
+  "extends": "xh1_natural_color_experimental.json",
+  "restore_eb_from": "xh1_ultimate_22_experimental.json"
+}

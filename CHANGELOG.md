@@ -39,10 +39,10 @@
   [真机清单](docs/research/top-lcd-classic/HARDWARE_CHECKLIST_OPEN_THEME.md) ·
   [研究记录](docs/research/top-lcd-classic/README.md#七stage-s3t开放主题构建时资源导入)
 
-## v1.1.6-beta.2 · 28 款胶片与 VPB-XH1 快启适配（2026-12-12）
+## v1.1.6-beta.2 · 29 款胶片与 VPB-XH1 快启适配（2026-12-12）
 
-- 在[社区理光 27 款配置](docs/research/community-27-film-v116/README_改动说明.md)上新增 HASSELBLAD 日光实验档。对比 beta.1，理光正片 PF 使用了 EB 的位置。换版前请记录原有配方。
-- 菜单、Q 格和拍摄页采用翼形 H。复古肩屏增加 HN 日光封面，保留全部 28 款的实时快门、光圈和 ISO 显示。
+- 在[社区理光 27 款配置](docs/research/community-27-film-v116/README_改动说明.md)上新增 HASSELBLAD 日光实验档。修订后的快启和完整包都保留 22 款版的 EB（MODE 20），理光正片 PF 使用独立的 MODE 31。若从 27 或 28 款版升级，原来保存为 PF 的档位会显示为 EB，请重新选择并保存 PF。
+- 菜单、Q 格和拍摄页采用翼形 H。复古肩屏增加 HN 日光封面，保留全部 29 款的实时快门、光圈和 ISO 显示。
 - WA / AA 取景初始化、刷新和静态输出共用暖光补偿，减少半按时因计算路径不同引起的色偏。
 - 移植 [dengjunhao303-dotcom 的 PR #2](https://github.com/cescqh-cloud/xh1_ultimate/pull/2)。裸机与 VPB-XH1 共用快启包。完整包保留原加载流程。合并版已通过离线检查，真机待测。
 - [下载与回退](docs/releases/v1.1.6-beta.2.md) · [图标、肩屏与验证记录](docs/research/v1.1.6-beta.2/README.md) · [日光对照方法](docs/research/hn-daylight-test.md)

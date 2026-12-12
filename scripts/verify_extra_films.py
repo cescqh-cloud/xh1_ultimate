@@ -1,4 +1,4 @@
-"""离线执行 22 胶片实验构建的 ARM 分支。需要 Python unicorn。"""
+"""离线执行扩展胶片构建的 ARM 分支。需要 Python unicorn。"""
 
 import argparse
 import struct
@@ -134,7 +134,7 @@ def test_saved_reala(cpu, reala_ui, *, check_conversion=True, extra_films=()):
     settings = [(0x264, 7, 0x293)]  # 当前胶片
     settings.extend((0x264, slot, 0xF51 + slot * 0x100) for slot in range(7))
     settings.extend((0x26C + index, 7, 0x299 + index) for index in range(6))
-    pairs = [(14, 17), (15, 18), (16, 19), (17, 20), (22, reala_ui)]
+    pairs = [(14, 17), (15, 18), (16, 19), (17, 20), (20, 2), (22, reala_ui)]
     pairs.extend((film["bkup_id"], film["ui_id"]) for film in extra_films)
     for bank in (0, 1):
         for item, slot, offset in settings:
@@ -153,7 +153,7 @@ def test_saved_reala(cpu, reala_ui, *, check_conversion=True, extra_films=()):
                 assert cpu.mem_read(address, 1) == value, "读取胶片设置时不应改写 NVRAM"
                 if check_conversion:
                     assert convert(cpu, item, restored, 1, 0) == expected_ui
-    print("RA BKUP 22 与全部 ACROS 的当前设置、C1–C7 和包围读写通过")
+    print("含 BKUP 20、RA、ACROS 与扩展胶片的当前设置、C1–C7 和包围读写通过")
 
 
 def verify(image, films):
@@ -192,7 +192,13 @@ def verify(image, films):
 
     cpu.hook_add(UC_HOOK_CODE, original_curve, begin=base.XH1_BUILD_CURVE_1CH_VA, end=base.XH1_BUILD_CURVE_1CH_VA)
 
-    for index, film in enumerate(films, 1):
+    cases = [(film, 0xF000 + 0x100 * i) for i, film in enumerate(films, 1)]
+    if any(film["key"] == "PF" for film in films):
+        # 29 款必须输出原 22 款 EB 的实际参数，包括从旧档位恢复时的转换值。
+        eb = ultimate.load_ultimate_config(Path(__file__).resolve().parents[1] /
+                                          "xh1_ultimate_22_experimental.json")["films"]["EB"]
+        cases.append((dict(eb, ui_id=2, mode_id=20, bkup_id=20, ptp_id=0x11, dev_id=18, slot=2), 0x0900))
+    for film, expected_code in cases:
         ui = film["ui_id"]
         mode = film["mode_id"]
         for item in (*base.FILM_MAIN_CONV_ITEMS, *base.FILM_BKT_CONV_ITEMS):
@@ -233,7 +239,7 @@ def verify(image, films):
         run(cpu, 0x018D39F4, stop=0x018D3B18, regs={UC_ARM_REG_R3: dev - 1, UC_ARM_REG_R4: PARAMS})
         assert cpu.mem_read(PARAMS + 5, 1)[0] == mode
         code = run(cpu, 0x018B9894, stop=0x018B9934, regs={UC_ARM_REG_R3: mode - 1})
-        assert code == 0xF000 + 0x100 * index
+        assert code == expected_code
         print(f"{film['title']} | UI {ui} ⇄ MODE {mode} ⇄ RAW {dev} | RGB×28 / Q10 / EXIF {code:#06x} 通过")
 
     for reserved in range(21, 25):

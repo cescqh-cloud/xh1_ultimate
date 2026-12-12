@@ -82,6 +82,7 @@ SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
 BASE_EXTRA_FILM_KEYS = ("FC", "P4")
 EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
 NATURAL_FILM_KEYS = (*EXPERIMENTAL_FILM_KEYS, "HN")
+ALL_FILM_KEYS = (*NATURAL_FILM_KEYS, "PF")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -1469,32 +1470,42 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
 # 7. 主构建流程
 # ---------------------------------------------------------------------------
 def load_ultimate_config(path: Path) -> dict:
-    """The optional HN overlay can only append to the bundled 27-film profile."""
+    """只从项目内固定的配置组合 28 / 29 款，旧构建的编号和参数保持不变。"""
     data = json.loads(path.read_text(encoding="utf-8"))
     if "extends" not in data:
         return data
-    if (data["extends"] != "xh1_ultimate_27_ricoh.json"
+    root = Path(__file__).resolve().parent
+    restore_eb = data == {"extends": "xh1_natural_color_experimental.json",
+                          "restore_eb_from": "xh1_ultimate_22_experimental.json"}
+    if restore_eb:
+        data = json.loads((root / data["extends"]).read_text(encoding="utf-8"))
+    if (data.get("extends") != "xh1_ultimate_27_ricoh.json"
             or data.keys() - {"extends", "extra_films", "research"}
             or not isinstance(data.get("extra_films"), dict)
             or data["extra_films"].keys() != {"HN"}):
         raise ValueError("Natural Color 配置只允许在 27 档基础上追加 HN")
-    base_path = Path(__file__).resolve().with_name("xh1_ultimate_27_ricoh.json")
+    base_path = root / "xh1_ultimate_27_ricoh.json"
     profile = json.loads(base_path.read_text(encoding="utf-8"))
     if profile["extra_films"].keys() != set(EXPERIMENTAL_FILM_KEYS):
         raise ValueError("理光 27 档基底不完整")
     profile["extra_films"]["HN"] = data["extra_films"]["HN"]
+    if restore_eb:
+        # 旧理光配置用 EB 槽保存正片。将正片完整移到新槽，恢复原版 EB。
+        original = json.loads((root / "xh1_ultimate_22_experimental.json").read_text(encoding="utf-8"))
+        profile["extra_films"]["PF"] = profile["films"]["EB"]
+        profile["films"]["EB"] = original["films"]["EB"]
     return profile
 
 
 def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
-    """固定旧版编号。HN 只追加到理光 27 档的尾部。"""
+    """按 MODE 顺序追加 HN、PF。菜单中最后插入的 PF 紧跟 EB，排在 NF 之前。"""
     if "extra_films" not in config:
         return []
     extras = config["extra_films"]
     if not isinstance(extras, dict) or extras.keys() not in (
-        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS),
+        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS), set(ALL_FILM_KEYS),
     ):
-        raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW，可选追加 HN")
+        raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW，可依次追加 HN、PF")
     table = {
         "FC": dict(slot=5, ui=25, mode=23, dev=21, ptp=0x14, after=1,
                    title="FORTE CHROME", zh="高饱和反转片实验风格", en="Vivid reversal film study",
@@ -1521,9 +1532,12 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
                    title="HASSELBLAD",
                    zh="哈苏自然色实验版，日光下肤色柔和", en="Natural color daylight test",
                    letters=("H", "N")),
+        "PF": dict(slot=13, ui=34, mode=31, dev=29, ptp=0x1C, after=2,
+                   title="POSITIVE FILM", zh="理光正片原厂矩阵，红纯蓝深", en="Ricoh positive film",
+                   letters=("P", "F")),
     }
     films = []
-    for key in NATURAL_FILM_KEYS[:len(extras)]:
+    for key in ALL_FILM_KEYS[:len(extras)]:
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
@@ -1641,7 +1655,8 @@ def patch_ffboot_ultimate(
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
     ricoh_profile = any(f["key"] == "NF" for f in extra_films)
-    if ricoh_profile:
+    separate_pf = any(f["key"] == "PF" for f in extra_films)
+    if ricoh_profile and not separate_pf:
         next(film for film in films if film["key"] == "EB")["letters"] = ("P", "F")
 
     for f in films:
@@ -1721,7 +1736,7 @@ def patch_ffboot_ultimate(
             icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
         f["ico_ids"] = {}
         # 理光配置采用紧凑图标，存入 GVFF 以给 Entry2 的肩屏及主题资源留空间。
-        alloc_icon = alloc_entry2 if f["key"] in BASE_EXTRA_FILM_KEYS else alloc_gvff
+        alloc_icon = alloc_entry2 if f["key"] in (*BASE_EXTRA_FILM_KEYS, "PF") else alloc_gvff
         for ic in icon_set:
             va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
             wh = (ic["h"] << 16) | ic["w"]
@@ -1787,10 +1802,12 @@ def patch_ffboot_ultimate(
         return mid
 
     for f in films:
+        # 29 款全功能构建的 80 条文案超过 77 条上限。包围与主菜单的名称和属性完全相同。
+        title_id = add_msg(f["title"], eterna_props)
         f["msg_ids"] = {
-            "VALM":    add_msg(f["title"],   eterna_props),
+            "VALM":    title_id,
             "COMMENT": add_msg(f["comment"], eterna_props),
-            "BKT":     add_msg(f["title"],   eterna_props),
+            "BKT":     title_id if separate_pf else add_msg(f["title"], eterna_props),
             "RAW":     add_msg(f["title"],   raw_eterna_props),
         }
 
