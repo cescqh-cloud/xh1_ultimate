@@ -18,6 +18,7 @@ def main() -> None:
     parser.add_argument("--ricoh", action="store_true", help="构建含理光胶片的 27 档配置（默认使用原 22 档）")
     parser.add_argument("--natural-color", action="store_true", help="在理光 27 档上追加日光实验胶片 HN，保留 RA")
     parser.add_argument("--all-films", action="store_true", help="构建 29 款，保留 EB 及独立的理光正片 PF、HN")
+    parser.add_argument("--imaging-test", action="store_true", help="29 款理光黑白及半按白平衡实验")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
     parser.add_argument("--experimental-classic-lcd", action="store_true",
@@ -33,6 +34,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.all_films and (args.ricoh or args.natural_color):
         parser.error("--all-films 已包含理光和 HN，请勿与旧版档位同时指定")
+    if args.imaging_test and not args.all_films:
+        parser.error("--imaging-test 需搭配 --all-films")
     tone_main_menu_only = args.tone_main_menu_only
 
     stock_boot = args.stock_sd.resolve() / "ffboot.bin"
@@ -80,6 +83,7 @@ def main() -> None:
             classic_lcd_mode=args.classic_lcd_mode,
             experimental_open_theme=args.experimental_open_theme,
             theme_package=args.theme_package,
+            imaging_test=args.imaging_test,
         )
         shutil.copyfile(stock_sys, staging / "ffsys.bin")
         sys_digest = hashlib.sha256((staging / "ffsys.bin").read_bytes()).hexdigest()

@@ -30,6 +30,14 @@ def dis(w: int, pc: int) -> str:
             imm -= 0x1000000
         target = (pc + 8 + (imm << 2)) & 0xFFFFFFFF
         return f"b{'l' if link else ''}{cond} {target:#x}"
+    # ARM long multiply and divide precede generic data/load decoding.
+    if (w & 0x0FF0F0F0) in (0x0710F010, 0x0730F010):
+        op = "udiv" if w & 0x00200000 else "sdiv"
+        return f"{op}{cond} {REGS[(w>>16)&15]}, {REGS[w&15]}, {REGS[(w>>8)&15]}"
+    if (w & 0x0F8000F0) == 0x00800090:
+        op = ("umull","umlal","smull","smlal")[(w>>21)&3]
+        flag = "s" if (w>>20)&1 else ""
+        return f"{op}{flag}{cond} {REGS[(w>>12)&15]}, {REGS[(w>>16)&15]}, {REGS[w&15]}, {REGS[(w>>8)&15]}"
     # MUL / MLA
     if (w & 0x0FC000F0) == 0x00000090:
         acc = (w >> 21) & 1

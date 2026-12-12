@@ -14,27 +14,35 @@ python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_buil
 
 ## 构建 29 款发布包
 
-`v1.1.6-beta.2` 当前下载使用 `--all-films`。请单独使用这个配置选项，下面的 `--ricoh` 和 `--natural-color` 留作历史版本复现。`xh1_ultimate_29.json` 组合已有参数，EB 从 22 款配置读取，理光正片从 27 款配置的 `films.EB` 读取并独立保存为 PF。HN 沿用日光实验参数。主菜单与胶片包围共用相同的名称文案，保留独立的 RAW 文案和图标。
+`v1.1.6-beta.3` 当前下载使用 `--all-films --imaging-test`。影像增强需要 29 款配置和拍摄待机。下面的 `--ricoh` 和 `--natural-color` 留作历史版本复现。`xh1_ultimate_29.json` 组合已有参数，EB 从 22 款配置读取，理光正片从 27 款配置的 `films.EB` 读取并独立保存为 PF。HN 沿用日光实验参数。主菜单与胶片包围共用相同的名称文案，保留独立的 RAW 文案和图标。
 
 ```sh
-python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29 --all-films --experimental-classic-lcd --distinct-effect-help
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29 --all-films --imaging-test --experimental-classic-lcd --distinct-effect-help
 python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_29/ffboot.bin --out sd_29_fastboot --force-boot-source 1
 ```
 
-快启包适配 VPB-XH1 和裸机，解压后的 `ffboot.bin` 为 196,608 字节。完整镜像为 51,232,768 字节。[启动文件校验值](docs/releases/v1.1.6-beta.2.md#启动文件-sha-256) · [验证记录](docs/research/v1.1.6-beta.2/README.md)
+快启包适配 VPB-XH1 和裸机，解压后的 `ffboot.bin` 为 196,608 字节。完整镜像为 51,232,768 字节。[启动文件校验值](docs/releases/v1.1.6-beta.3.md#启动文件-sha-256) · [验证记录](IMAGING_TEST.md)
 
 安装 Python 的 `unicorn` 后可用以下命令复核。额外构建的 `sd_29_control` 用于比较手柄适配前后的快启，`sd_29_plain` 用于对照复古肩屏。
 
 ```sh
+python scripts/verify_imaging29.py sd_29/ffboot.bin
 python scripts/verify_eb_pf.py sd_29/ffboot.bin
 python scripts/verify_extra_films.py --out sd_29/ffboot.bin --config xh1_ultimate_29.json
 python scripts/verify_awb_focus.py sd_29/ffboot.bin
 python scripts/verify_custom_presets.py sd_29/ffboot.bin --presets
-python scripts/verify_ultimate_all.py --orig stock_sd/ffboot.bin --out sd_29/ffboot.bin --gfx-dat GXUP0001.DAT --config xh1_ultimate_29.json --standby-seconds 30 --experimental-classic-lcd --distinct-effect-help
+python scripts/verify_ultimate_all.py --orig stock_sd/ffboot.bin --out sd_29/ffboot.bin --gfx-dat GXUP0001.DAT --config xh1_ultimate_29.json --standby-seconds 30 --imaging-test --experimental-classic-lcd --distinct-effect-help
 python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_29/ffboot.bin --out sd_29_control
 python scripts/verify_fastboot_grip.py sd_29_control/ffboot.bin sd_29_fastboot/ffboot.bin
-python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29_plain --all-films --distinct-effect-help
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29_plain --all-films --imaging-test --distinct-effect-help
 python scripts/verify_top_lcd_classic.py --stock stock_sd/ffboot.bin --baseline sd_29_plain/ffboot.bin --image sd_29/ffboot.bin --film-count 29
+```
+
+生成 29 款 Beta 2 对照时仅移除 `--imaging-test`。两版使用相同的 `xh1_ultimate_29.json`。不要用 28 款镜像或快启文件进行下面的比较。请启用 Python 断言。
+
+```sh
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29_beta2 --all-films --experimental-classic-lcd --distinct-effect-help
+python scripts/verify_imaging29.py sd_29/ffboot.bin --baseline sd_29_beta2/ffboot.bin --json comparison.json
 ```
 
 ## 构建理光 27 档

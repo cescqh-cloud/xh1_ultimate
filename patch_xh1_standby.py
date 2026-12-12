@@ -32,6 +32,7 @@ TIMER_ACTIVE = 0x016AC5F0
 TIMER_EXPIRED = 0x016AC3E4
 POST_EVENT = 0x00C17F64
 KEY_HELD = 0x00C15888
+KEY_WORD = 0x0137EB50  # native KEY_HELD(7/8), first word of the logical key state
 STOCK_DISPATCH = 0x01582290
 QUEUE_SCREEN = 0x01707860
 SEND_SCREEN = 0x0170777C
@@ -47,7 +48,7 @@ EQ, NE, HI, AL = 0, 1, 8, 14
 
 
 def build_standby_stubs(
-    start: int, seconds: int,
+    start: int, seconds: int, *, wb_snapshot: int | None = None,
 ) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     if seconds not in TIMEOUTS:
         raise ValueError(f"拍摄待机时间应为 {TIMEOUTS} 秒")
@@ -78,6 +79,19 @@ def build_standby_stubs(
     def read(reg: int, address: int, instruction: int) -> None:
         load_constant(reg, address)
         emit(instruction | (reg << 16) | (reg << 12))
+
+    def expire_wb(*, on_release: bool = False) -> None:
+        if wb_snapshot is None:
+            return
+        if on_release:
+            read(0, KEY_WORD, 0xE5900000)
+            emit(0xE3100D06)  # tst r0, #0x180; either shutter switch held
+            branch("wb_still_held", cond=NE)
+        load_constant(0, wb_snapshot)
+        emit(arm.enc_mov_imm(1, 0))
+        emit(0xE5801000)      # clear one volatile word
+        if on_release:
+            mark("wb_still_held")
 
     # Keep the original return value and the auto-off registration that follows.
     mark("cancel_both")
@@ -158,6 +172,7 @@ def build_standby_stubs(
     emit(arm.enc_sub_imm8(5, 5, 7))
     emit(arm.enc_cmp_imm8(5, 1))  # S1 or S2; stock dispatch has already seen it
     branch("check_transition", cond=HI)
+    expire_wb(on_release=True)
     read(0, UI_MODE, 0xE5D00000)
     emit(arm.enc_cmp_imm8(0, 3))
     branch("dispatch_return", cond=NE)
@@ -232,6 +247,7 @@ def build_standby_stubs(
     read(0, PENDING_SCREEN, 0xE5900000)
     emit(arm.enc_cmp_imm8(0, 0))
     branch("retry", cond=NE)
+    expire_wb()
     load_constant(0, LCD_OFF)
     branch(QUEUE_SCREEN, link=True)
     branch(FLUSH_SCREEN, link=True)

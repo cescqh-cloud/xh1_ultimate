@@ -60,6 +60,11 @@ SEG1_HEAD_CAVE_END   = 0x0156DFE0
 SEG1_RO_CAVE_START   = 0x01BAA800
 SEG1_RO_CAVE_END     = 0x01BAB5C0
 
+# X-H1 2.15 map at 0x0157a058..6c: writable initialized SEG1 data ends at
+# 0x01d03000. Reserve one aligned word in its zero-fill tail, outside the
+# executable/constant pools, native WB caches, and all persistent settings.
+WB_SNAPSHOT = 0x01D02F80
+
 # ---------------------------------------------------------------------------
 # 2. 阶段 C 常量（已实锤四重零占用 item_id、NVRAM 零占用偏移、原生菜单坐标）
 # ---------------------------------------------------------------------------
@@ -499,6 +504,7 @@ def build_matrix_hook_ultimate_stub(
     data_cce_mats_va: int,
     data_ccfxb_mats_va: int,
     film_count: int = 4,
+    mono_slot: int | None = None,
 ) -> bytes:
     """挂接在 matrix_loader 0x01756CA4：
     1) 若 slot=[r5+0x91] in 1..4，加载新增胶片 3x3 Q10 矩阵；
@@ -532,6 +538,12 @@ def build_matrix_hook_ultimate_stub(
 
     # --- Step 2: 过滤黑白 / Sepia / ACROS 与特殊模式 ---
     lbl_after_film = cur()
+    if mono_slot is not None:
+        # BW shares the stock colour preset. Its three rows are already
+        # identical. Neither colour matrix delta may be added to those rows.
+        emit(enc_ldrb_uimm(3, 5, base.CTX_CUSTOM_SLOT_OFF))
+        emit(base.enc_cmp_imm8(3, mono_slot))
+        idx_mono_done = len(insns); emit(0)
     emit(enc_ldrb_uimm(3, 5, 0x51))                          # [ctx+0x51] != 0
     emit(0xE3530000)
     idx_done_1 = len(insns); emit(0)
@@ -607,6 +619,8 @@ def build_matrix_hook_ultimate_stub(
     emit(0xE12FFF1E)                                         # bx    lr
 
     insns[idx_skip_film]  = base.enc_b(va + idx_skip_film * 4,  lbl_after_film, cond=0x8)  # bhi
+    if mono_slot is not None:
+        insns[idx_mono_done] = base.enc_b(va + idx_mono_done * 4, lbl_done, cond=0)
     insns[idx_done_1]     = base.enc_b(va + idx_done_1 * 4,     lbl_done,       cond=0x0)  # beq
     insns[idx_done_2]     = base.enc_b(va + idx_done_2 * 4,     lbl_done,       cond=0x0)  # beq
     insns[idx_done_3]     = base.enc_b(va + idx_done_3 * 4,     lbl_done,       cond=0x9)  # bls
@@ -623,6 +637,7 @@ def build_curve_3ch_ultimate_stub(
     data_cce_curves_va: int,
     data_ccfxb_curves_va: int,
     film_count: int = 4,
+    mono_slot: int | None = None,
 ) -> bytes:
     """终极 3 通道曲线构建桩（Liveview + Still 共享）：
     1) 生成全 20 款胶片 3x28 基础曲线；
@@ -725,6 +740,12 @@ def build_curve_3ch_ultimate_stub(
 
     # --- Step 2b: CCFXB 仅对 B 通道 (+0x70) 叠加 28 点深蓝明度压暗 ---
     lbl_after_cce = cur()
+    if mono_slot is not None:
+        # Shared CCE tone is permitted. Even a nonzero custom FX Blue
+        # B-only curve must leave the monochrome channels identical.
+        emit(enc_ldrb_uimm(3, 4, base.CTX_CUSTOM_SLOT_OFF))
+        emit(base.enc_cmp_imm8(3, mono_slot))
+        idx_mono_ret = len(insns); emit(0)
     emit(enc_ldrb_uimm(3, 4, base.CTX_PRESET_OFF))
     emit(base.enc_sub_imm8(3, 3, CCFXB_BYPASS_PRESETS[0]))
     emit(base.enc_cmp_imm8(3, len(CCFXB_BYPASS_PRESETS) - 1))
@@ -759,6 +780,8 @@ def build_curve_3ch_ultimate_stub(
     insns[idx_dup_2]      = base.enc_b(va + idx_dup_2 * 4,      lbl_dup,       cond=0x0)
     insns[idx_dup_3]      = base.enc_b(va + idx_dup_3 * 4,      lbl_dup,       cond=0x8)
     insns[idx_to_stage_c] = base.enc_b(va + idx_to_stage_c * 4, lbl_stage_c,   cond=0xE)
+    if mono_slot is not None:
+        insns[idx_mono_ret] = base.enc_b(va + idx_mono_ret * 4, lbl_ret, cond=0)
     insns[idx_ret_1]      = base.enc_b(va + idx_ret_1 * 4,      lbl_ret,       cond=0x0)
     insns[idx_ret_2]      = base.enc_b(va + idx_ret_2 * 4,      lbl_ret,       cond=0x0)
     insns[idx_ret_3]      = base.enc_b(va + idx_ret_3 * 4,      lbl_ret,       cond=0x9)
@@ -1286,7 +1309,7 @@ def build_wb_small_gvff(buf: bytearray, text: str) -> dict:
     return {"kind": f"SM_{text}", "w": 36, "h": 36, "flags": 1, "payload": payload}
 
 
-def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+def build_stage_b_awb_stubs(start_va: int, params_va: int, imaging_test: bool = False) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """生成阶段 B 的 AWB、EXIF 与拍照菜单身份代码桩。"""
     insns: list[int] = []
     patches: list[tuple[int, int, int, str]] = []
@@ -1297,7 +1320,10 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     # calibration and both gain caches complete before this handoff. Leave
     # them native so cached and freshly measured gains are adjusted once.
     t_awb = cur()
-    emit(0xE92D533F)                                         # push {r0-r5, r8, r9, ip, lr}
+    # Imaging test also saves r7 (preview-only write pointer) and r10 (mode tag).
+    saved_still = 0x57BF if imaging_test else 0x533F
+    saved_preview = 0x57FF if imaging_test else 0x537F
+    emit(0xE92D0000 | saved_still)
     skip: list[tuple[int, int]] = []
 
     def skip_if(cond: int) -> None:
@@ -1329,10 +1355,12 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(base.enc_movw(1, 0x0CAE, cond=0x0))
     emit(0x00840001)                                         # addeq r0, r4, r1
     emit(0xE1A04000)                                         # mov r4, r0
+    if imaging_test:
+        emit(0xE3A07000)                                     # still path is read-only
     still_call = len(insns)
     emit(0)
     done = cur()
-    emit(0xE8BD533F)
+    emit(0xE8BD0000 | saved_still)
     emit(0xE3500000)                                         # displaced cmp r0, #0
     emit(base.enc_b(cur(), XH1_STILL_WB_HOOK_VA + 4))
     for index, cond in skip:
@@ -1344,15 +1372,18 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     # Adjust only the output copy at +aa/ac/ae, never the live meter/cache.
     t_preview = cur()
     emit(0xE1C03ABE)                                         # displaced strh r3, [r0, #0xae]
-    emit(0xE92D537F)                                         # also save r6 (setter pushed fp)
+    emit(0xE92D0000 | saved_preview)                         # also save r6 (setter pushed fp)
     emit(0xE10F6000)                                         # mrs r6, apsr
     emit(base.enc_add_imm8(5, 0, 0xA8))
     emit(base.enc_movw(4, XH1_PREVIEW_GRB_VA & 0xFFFF))
     emit(base.enc_movt(4, XH1_PREVIEW_GRB_VA >> 16))
+    if imaging_test:
+        emit(base.enc_movw(7, WB_SNAPSHOT & 0xffff))
+        emit(base.enc_movt(7, WB_SNAPSHOT >> 16))
     preview_call = len(insns)
     emit(0)
     emit(0xE128F006)                                         # msr apsr_nzcvq, r6
-    emit(0xE8BD537F)
+    emit(0xE8BD0000 | saved_preview)
     emit(base.enc_b(cur(), XH1_PREVIEW_WB_HOOK_VA + 4))
     patches.append((XH1_PREVIEW_WB_HOOK_VA, 0xE1C03ABE, t_preview, "StageB live WB output priority"))
 
@@ -1365,6 +1396,9 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(base.enc_sub_imm8(1, 1, 0x21))
     emit(base.enc_cmp_imm8(1, 3))                            # ordinary P/S/A/M
     skip_if(0x8)
+    if imaging_test:
+        emit(0xE1A0AA01)                                     # r10 = mode index << 20
+        emit(0xE38AA4A5)                                     # tag prefix 0xA5
     emit(enc_ldrb_uimm(1, 2, 0x56))                         # current native WB mode
     emit(base.enc_cmp_imm8(1, 0))
     skip_if(0x1)
@@ -1374,6 +1408,41 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(base.enc_sub_imm8(8, 1, WB_WA_UI_ID))
     emit(base.enc_cmp_imm8(8, 1))
     skip_if(0x8)
+
+    if imaging_test:
+        # Idle preview publishes one word. While S1 or S2 is down, the
+        # preview and still output may reuse only its *priority strength*.
+        # Never cache the native calibrated RGB gains or alter the meter.
+        emit(0xE18AA808)                                     # orr r10,r10,r8,lsl #16
+        emit(base.enc_movw(9, params_va & 0xffff))
+        emit(base.enc_movt(9, params_va >> 16))
+        emit(base.enc_movw(0, standby.UI_MODE & 0xffff))
+        emit(base.enc_movt(0, standby.UI_MODE >> 16))
+        emit(enc_ldrb_uimm(0,0,0))
+        emit(base.enc_cmp_imm8(0,3))
+        to_record = len(insns); emit(0)
+        emit(base.enc_cmp_imm8(7,0))
+        emit(0x13A00000)                                     # movne r0,#0
+        emit(0x15870000)                                     # strne r0,[r7]
+        emit(0xE3A07000)                                     # no latch outside record UI
+        to_fresh = len(insns); emit(0)
+        insns[to_record] = base.enc_b(start_va+to_record*4,cur(),cond=0)
+        emit(base.enc_movw(0, standby.KEY_WORD & 0xffff))
+        emit(base.enc_movt(0, standby.KEY_WORD >> 16))
+        emit(enc_ldr_uimm(0,0,0))
+        emit(0xE3100D06)                                     # tst r0,#0x180
+        idle = len(insns); emit(0)
+        emit(base.enc_movw(0, WB_SNAPSHOT & 0xffff))
+        emit(base.enc_movt(0, WB_SNAPSHOT >> 16))
+        emit(enc_ldr_uimm(3,0,0))
+        emit(0xE043300A)                                     # sub r3,r3,r10
+        emit(0xE3530C01)                                     # only matching tag and t <= 256
+        use_snapshot = len(insns); emit(0)
+        insns[to_fresh] = base.enc_b(start_va+to_fresh*4,cur())
+        insns[idle] = base.enc_b(start_va+idle*4,cur(),cond=0)
+        emit(base.enc_ldrh_uimm(0,4,0))                     # G cannot be zero
+        emit(base.enc_cmp_imm8(0,0))
+        skip_if(0)
 
     emit(base.enc_ldrh_uimm(1, 4, 2))                        # R
     emit(base.enc_ldrh_uimm(2, 4, 4))                        # B
@@ -1386,16 +1455,39 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(enc_mul(12, 1, 0))
     emit(0xE1A03402)                                         # mov r3, r2, lsl #8
     emit(0xE053300C)                                         # subs r3, r3, ip
-    skip_if(0xD)
-    emit(0xE3530601)                                         # cmp r3, #0x100000
-    emit(0xC3A03601)                                         # cap excess: min slope 16 already gives t=256
-    emit(enc_ldr_uimm(0, 9, 4))
-    emit(enc_mul(3, 0, 3))
-    emit(0xE1A03823)                                         # mov r3, r3, lsr #16
-    emit(base.enc_cmp_imm8(3, 0))
-    skip_if(0x0)
+    if imaging_test:
+        # Keep the beta.2 curve at G=302. Dividing only after a 64-bit
+        # product preserves small warm signals. The shifted numerator
+        # is < 2**26, positive and safe for the XPP native SDIV.
+        emit(0xD3A03000)                                     # movle r3,#0 (daylight latch is valid)
+        emit(enc_ldr_uimm(0,9,4))
+        emit(base.enc_movw(1,302))
+        emit(enc_mul(0,1,0))
+        emit(0xE0821093)                                     # umull r1,r2,r3,r0
+        emit(0xE1A01821)                                     # mov r1,r1,lsr #16
+        emit(0xE1811802)                                     # orr r1,r1,r2,lsl #16
+        emit(base.enc_ldrh_uimm(2,4,0))
+        emit(base.enc_cmp_imm8(2,0))                        # meter may have been refreshed
+        skip_if(0)
+        emit(0xE713F211)                                     # sdiv r3,r1,r2
+    else:
+        skip_if(0xD)
+        emit(0xE3530601)                                     # cmp r3, #0x100000
+        emit(0xC3A03601)
+        emit(enc_ldr_uimm(0, 9, 4))
+        emit(enc_mul(3, 0, 3))
+        emit(0xE1A03823)
+        emit(base.enc_cmp_imm8(3, 0))
+        skip_if(0x0)
     emit(0xE3530C01)
     emit(0x83A03C01)                                         # min(t, 256)
+    if imaging_test:
+        emit(base.enc_cmp_imm8(7,0))
+        emit(0x108A0003)                                     # addne r0,r10,r3
+        emit(0x15870000)                                     # strne r0,[r7]
+        insns[use_snapshot] = base.enc_b(start_va+use_snapshot*4,cur(),cond=9)
+        emit(base.enc_cmp_imm8(3,0))
+        emit(0x012FFF1E)                                     # bxeq lr
     emit(base.enc_add_imm8(9, 9, 8))
     emit(0xE0899188)                                         # add r9, r9, r8, lsl #3
 
@@ -1416,7 +1508,13 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
         emit(0x81A01000)                                     # movhi r1, r0
         emit(base.enc_strh_uimm(1, 5, dst_off))
 
+    if imaging_test:
+        emit(0xE12FFF1E)                                     # success
     done = cur()
+    if imaging_test:
+        emit(base.enc_cmp_imm8(7,0))
+        emit(0x13A00000)                                     # invalidate ineligible preview
+        emit(0x15870000)
     emit(0xE12FFF1E)                                         # bx lr
     for index, cond in skip:
         insns[index] = base.enc_b(start_va + index * 4, done, cond=cond)
@@ -1576,6 +1674,7 @@ def patch_ffboot_ultimate(
     classic_lcd_mode: str = "vintage",
     experimental_open_theme: bool = False,
     theme_package: Path | None = None,
+    imaging_test: bool = False,
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
@@ -1654,6 +1753,19 @@ def patch_ffboot_ultimate(
         extra_films = experimental_film_specs(ov, use_chinese)
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
+    mono_slot = None
+    if imaging_test:
+        if hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
+            raise ValueError("影像测试只接受原版 X-H1 2.15")
+        if len(films) != 13 or [f["key"] for f in films[-3:]] != ["BW","HN","PF"] or not standby_seconds:
+            raise ValueError("影像测试需要 EB 和 PF 分离的 29 款配置和拍摄待机")
+        if any(buf[0x01D027A0:0x01D03000]) or WB_SNAPSHOT % 4:
+            raise ValueError("SEG1 运行时数据区不匹配")
+        bw = next(f for f in films if f["key"] == "BW")
+        mono_slot = bw["slot"]
+        if (mono_slot != 11 or bw["matrix_q10"] != bw["matrix_q10"][:3]*3
+                or bw["curves_rgb"] != bw["curves_rgb"][:1]*3):
+            raise ValueError("RICOH B&W 必须使用三行相同的矩阵与三条相同的曲线")
     ricoh_profile = any(f["key"] == "NF" for f in extra_films)
     separate_pf = any(f["key"] == "PF" for f in extra_films)
     if ricoh_profile and not separate_pf:
@@ -2255,11 +2367,11 @@ def patch_ffboot_ultimate(
 
     # 终极矩阵钩子 & 曲线钩子 & 阶段 A 半档高光阴影钩子置于 seg1 头部 4 KB 黄金空洞 (0x0156D040)
     stub_mat_va = seg1_head_cursor
-    stub_mat = build_matrix_hook_ultimate_stub(stub_mat_va, film_matrices_va, data_cce_mats_va, data_ccfxb_mats_va, len(films))
+    stub_mat = build_matrix_hook_ultimate_stub(stub_mat_va, film_matrices_va, data_cce_mats_va, data_ccfxb_mats_va, len(films), mono_slot)
     alloc_seg1_head(stub_mat, "MATRIX_HOOK_ULTIMATE")
 
     stub_curve_va = seg1_head_cursor
-    stub_curve = build_curve_3ch_ultimate_stub(stub_curve_va, film_curves_va, data_cce_curves_va, data_ccfxb_curves_va, len(films))
+    stub_curve = build_curve_3ch_ultimate_stub(stub_curve_va, film_curves_va, data_cce_curves_va, data_ccfxb_curves_va, len(films), mono_slot)
     alloc_seg1_head(stub_curve, "BUILD_CURVE_3CH_ULTIMATE")
 
     stub_still_va = seg1_head_cursor
@@ -2276,7 +2388,7 @@ def patch_ffboot_ultimate(
 
     # 阶段 B 的 AWB、EXIF 和拍照菜单身份钩子。
     stub_stage_b_va = seg1_head_cursor
-    stub_stage_b, stage_b_patches = build_stage_b_awb_stubs(stub_stage_b_va, data_stage_b_params_va)
+    stub_stage_b, stage_b_patches = build_stage_b_awb_stubs(stub_stage_b_va, data_stage_b_params_va, imaging_test)
     alloc_seg1_head(stub_stage_b, "STAGE_B_AWB_STUBS")
     for pva, exp_old, tgt_va, desc in stage_b_patches:
         base.wr_u32(buf, pva, base.enc_b(pva, tgt_va, link=False), expected=exp_old, desc=desc)
@@ -2309,7 +2421,8 @@ def patch_ffboot_ultimate(
                         expected=base.enc_ldrh_uimm(rd, 0, i * 2), desc=f"LV curve_pack ch{ch_idx}[{i}]")
 
     if standby_seconds:
-        standby_code, standby_hooks = standby.build_standby_stubs(seg1_head_cursor, standby_seconds)
+        standby_code, standby_hooks = standby.build_standby_stubs(
+            seg1_head_cursor, standby_seconds, wb_snapshot=WB_SNAPSHOT if imaging_test else None)
         alloc_seg1_head(standby_code, "SHOOTING_STANDBY_STUBS")
         for va, old, target, desc in standby_hooks:
             base.wr_u32(buf, va, base.enc_b(va, target, link=True), expected=old, desc=desc)
@@ -2614,6 +2727,7 @@ def main() -> None:
     parser.add_argument("--gfx-dat", type=Path, default=SCRIPT_DIR / "GXUP0001.DAT")
     parser.add_argument("--en", action="store_true", help="使用英文菜单文案（默认简体中文）")
     parser.add_argument("--config-json", type=Path, default=None, help="可选：自定义调色参数 JSON")
+    parser.add_argument("--imaging-test", action="store_true", help="29 款黑白及半按白平衡实验")
     parser.add_argument("--standby-seconds", type=int, choices=(0, *standby.TIMEOUTS), default=0,
                         help="实验性拍摄熄屏待机时间（默认关闭）")
     tone_group = parser.add_mutually_exclusive_group()
@@ -2648,7 +2762,7 @@ def main() -> None:
                                 experimental_classic_lcd=args.experimental_classic_lcd,
                                 classic_lcd_mode=args.classic_lcd_mode,
                                 experimental_open_theme=args.experimental_open_theme,
-                                theme_package=args.theme_package)
+                                theme_package=args.theme_package, imaging_test=args.imaging_test)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
     tone = "原厂整数档" if args.stock_tone else "0.5 档"

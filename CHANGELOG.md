@@ -39,6 +39,14 @@
   [真机清单](docs/research/top-lcd-classic/HARDWARE_CHECKLIST_OPEN_THEME.md) ·
   [研究记录](docs/research/top-lcd-classic/README.md#七stage-s3t开放主题构建时资源导入)
 
+## v1.1.6-beta.3 · 29 款影像增强测试版（2026-12-12）
+
+- 理光黑白跳过彩色矩阵和独立蓝通道曲线，保留三通道一致的色彩效果阶调调整。
+- WA / AA 在 P/S/A/M 下按绿色增益归一化。有效记录存在时，半按和全按共用取景的额外补偿强度。松开或熄屏后清除记录。保留原厂测量和校准。
+- 沿用 29 款 Beta 2 的独立 EB、PF、RA、翼形 H、复古肩屏、半档与手柄快启。未修改 HN 参数或追焦算法。
+- 增加 `--imaging-test` 与 `scripts/verify_imaging29.py`。261 组对比只有理光黑白的 8 组发生矩阵或曲线变化。通过 576 组增益输入测试，仍待真机验证。
+- [下载和回退](docs/releases/v1.1.6-beta.3.md) · [算法与验证](IMAGING_TEST.md) · [复现构建](BUILD.md#构建-29-款发布包)
+
 ## v1.1.6-beta.2 · 29 款胶片与 VPB-XH1 快启适配（2026-12-12）
 
 - 在[社区理光 27 款配置](docs/research/community-27-film-v116/README_改动说明.md)上新增 HASSELBLAD 日光实验档。修订后的快启和完整包都保留 22 款版的 EB（MODE 20），理光正片 PF 使用独立的 MODE 31。若从 27 或 28 款版升级，原来保存为 PF 的档位会显示为 EB，请重新选择并保存 PF。
