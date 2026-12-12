@@ -4,6 +4,7 @@ This does not emulate sensor/DSP AWB statistics, menu actions, or camera timing.
 Only memset, thread/mutex and capture scheduler descriptor plumbing are stubbed.
 Native default parameter loading and the parent call execute in ARM. Stop at
 the final fine-adjustment entry: no claim is made about unavailable device LUTs.
+This measures the cache input, upstream of the later still-output patch.
 """
 from __future__ import annotations
 
@@ -202,9 +203,9 @@ def main() -> None:
     defaults = machine.initialise_defaults()
     cases = [machine.native_parent(ui, variant) for variant in (0, 1) for ui in (0, 12, 13)]
     result = {"image": args.image.name, "sha256": hashlib.sha256(image).hexdigest(),
-              "defect_reproduced": True, "effect_fixed": False,
+              "estimator_bypass_reproduced": True,
               "hardware_verified": False, "full_ui_to_capture_integration_verified": False,
-              "exit_zero_meaning": "Known conditional AWB priority bypass reproduced; research assertions passed. Does not mean WA/AA imaging works.",
+              "exit_zero_meaning": "Cached gains reached the native fine-adjustment entry. The still output is tested by verify_awb_capture_output.",
               "scope": __doc__, "defaults": defaults,
               "cases": cases,
               "assertions": {"all_modes_have_same_native_gain_input": len({tuple(c['fine_adjustment_input_grb']) for c in cases}) == 1,

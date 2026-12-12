@@ -11,7 +11,7 @@
             - 覆盖全部 20 款胶片模拟，Liveview + Still + 机内 RAW 实时 50/50 曲线混合
             - 6 个官方风 80×48 Q 菜单矢量数字图标，扩容 8 个菜单节点（隔离视频 0x285/0x287），官方 EXIF 0x1040/0x1041 (±8)
   [Stage B] 双优先自动白平衡：自动 (白色优先 WA) / 自动 (氛围优先 AA)
-            - 100% 保留单机出厂 EEPROM 白平衡校准，Liveview + S1 半按锁定 + Still + RAF 同步生效
+            - 静态成像请求应用暖光增益补偿，沿用原厂校准和增益缓存
             - 纯物理色温自适应缩放（日光/阴天自动直通不动，仅暖光区平滑介入，防 IIR 闭环漂移），支持 WB R/B 微调网格叠加
             - 4 个官方风矢量图标（80×48 Q 菜单大图标 + 36×36 菜单/Fn 小图标），接入全部 5 个 WB 菜单 + C1–C7 + 官方 EXIF 0x1002
 """
@@ -178,7 +178,7 @@ WB_CAP_SLOT_VA  = 0x00F16E98  # CapTableIndex[35].ptr (item_id = 0x204 @ 0x00F16
 WB_AUTO_SM_GVFF = 0x003EE678  # 原厂 36x36 AUTO 小图标 (0xFF00061D) GVFF 载体
 
 # seg1 阶段 B 精确挂钩点
-XH1_AWB_OUT_HOOK_VA    = 0x01762FEC  # 原 0xE30B3B00 movw r3, #0xbb00 (0x0175D9FC 成功返回后的输出路径)
+XH1_STILL_WB_HOOK_VA  = 0x01869B44  # cmp r0, #0 after the still R/G/B parameters are copied
 XH1_EXIF_WB_DEFAULT_VA = 0x018B8EE8  # 原 0xEA00001E b 0x018B8F68 (EXIF 0x1002 AUTO 出口)
 XH1_WB_UI_HOOK_VA      = 0x0173644C  # 原 0xE3500F81 cmp r0, #0x204
 
@@ -1289,80 +1289,104 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     cur = lambda: start_va + len(insns) * 4
     emit = insns.append
 
-    # 1. STUB_AWB_WA_AA (挂接 0x01762FEC):
-    #    原指令序列 0x01762FEC..0x01763008 从 0x01D0BB00 拷贝 (G, R, B) u16 到 [r6, #0/#2/#4]，后继续 0x0176300C。
-    #    本钩子完整保留 r4, r5, r6, fp, sp, lr，并将用过的临时寄存器全部 push/pop 保护。
+    # 1. Scale the copy sent to still development. The estimator, per-camera
+    # calibration and both gain caches complete before this handoff. Leave
+    # them native so cached and freshly measured gains are adjusted once.
     t_awb = cur()
-    emit(0xE92D1387)                                         # push  {r0, r1, r2, r7, r8, r9, ip}
-    emit(base.enc_movw(3, 0xBB00))                           # movw  r3, #0xbb00
-    emit(base.enc_movt(3, 0x01D0))                           # movt  r3, #0x01d0  ; 0x01D0BB00
-    emit(0xE1D300B0)                                         # ldrh  r0, [r3, #0] ; G
-    emit(0xE1C600B0)                                         # strh  r0, [r6, #0] ; G 严格不变
-    emit(0xE1D310B2)                                         # ldrh  r1, [r3, #2] ; R (u16)
-    emit(0xE1D320B4)                                         # ldrh  r2, [r3, #4] ; B (u16)
+    emit(0xE92D130F)                                         # push {r0-r3, r8, r9, ip}
+    skip: list[tuple[int, int]] = []
 
-    # 读取 Main NVRAM WB 模式 *(u8*)(0x012F3050 + 0x243)
-    emit(base.enc_movw(7, NVRAM_MAIN_BASE & 0xFFFF))
-    emit(base.enc_movt(7, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
-    emit(enc_ldrb_uimm(7, 7, WB_MAIN_OFF))                   # ldrb  r7, [r7, #0x243]
-    emit(base.enc_sub_imm8(8, 7, WB_WA_UI_ID))               # sub   r8, r7, #12  ; 0=WA, 1=AA
-    emit(base.enc_cmp_imm8(8, 1))                            # cmp   r8, #1
-    idx_bhi_store = len(insns); emit(0)                      # bhi   lbl_store (非 WA/AA -> 原厂直通)
+    def skip_if(cond: int) -> None:
+        skip.append((len(insns), cond))
+        emit(0)
 
-    # 加载 stage_b_params (r9 = params_va):
-    #   +0: onset_ratio_q8, +4: slope_q8, +8: wa_dr, +12: wa_db, +16: aa_dr, +20: aa_db
+    emit(enc_ldrb_uimm(1, 4, 0x363))                         # capture record's native WB mode
+    emit(base.enc_cmp_imm8(1, 0))
+    skip_if(0x1)
+    emit(enc_ldrb_uimm(1, 4, 0x350))                         # same still record kinds as native AUTO cache
+    emit(base.enc_cmp_imm8(1, 1))
+    emit(0x13C11002)                                         # bicne r1, r1, #2
+    emit(0x13510004)                                         # cmpne r1, #4 (kinds 4 and 6)
+    skip_if(0x1)
+    emit(enc_ldrb_uimm(1, 4, 0x28))
+    emit(base.enc_sub_imm8(1, 1, 7))
+    emit(base.enc_cmp_imm8(1, 1))
+    skip_if(0x9)                                            # special record classes 7/8
+
+    emit(base.enc_movw(2, 0x0BA8))
+    emit(base.enc_movt(2, 0x0130))
+    emit(enc_ldrb_uimm(1, 2, 0))
+    emit(base.enc_sub_imm8(1, 1, 0x21))
+    emit(base.enc_cmp_imm8(1, 3))                            # ordinary P/S/A/M
+    skip_if(0x8)
+    emit(enc_ldrb_uimm(1, 2, 0x56))                         # current native WB mode
+    emit(base.enc_cmp_imm8(1, 0))
+    skip_if(0x1)
+    emit(base.enc_movw(1, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(1, NVRAM_MAIN_BASE >> 16))
+    emit(enc_ldrb_uimm(1, 1, WB_MAIN_OFF))
+    emit(base.enc_sub_imm8(8, 1, WB_WA_UI_ID))
+    emit(base.enc_cmp_imm8(8, 1))
+    skip_if(0x8)
+
+    # Derive warmth from the unshifted main measurement after a primary
+    # recalculation. The cached and alternate paths use the AUTO cache.
+    emit(base.enc_movw(0, 0x0CAE))
+    emit(base.enc_cmp_imm8(7, 3))                            # alternate gain record
+    emit(0x03A01000)                                         # moveq r1, #0
+    emit(base.enc_movw(1, 0x2E4A, cond=0x1))
+    emit(0x17D41001)                                         # ldrbne r1, [r4, r1]
+    emit(base.enc_cmp_imm8(1, 1))
+    emit(base.enc_movw(0, 0x296C, cond=0x0))
+    emit(0xE0840000)                                         # add r0, r4, r0
+    emit(base.enc_ldrh_uimm(1, 0, 2))                        # R
+    emit(base.enc_ldrh_uimm(2, 0, 4))                        # B
+    emit(base.enc_cmp_imm8(1, 0))
+    emit(0x13520000)                                         # cmpne r2, #0
+    skip_if(0x0)
     emit(base.enc_movw(9, params_va & 0xFFFF))
-    emit(base.enc_movt(9, (params_va >> 16) & 0xFFFF))
-    emit(enc_ldr_uimm(0, 9, 0))                              # ldr   r0, [r9, #0] ; onset_ratio_q8
-    emit(enc_mul(12, 1, 0))                                  # mul   ip, r1, r0   ; R * onset_q8
-    emit(0xE1A03402)                                         # mov   r3, r2, lsl #8 ; B << 8
-    emit(0xE053300C)                                         # subs  r3, r3, ip   ; raw = (B<<8) - R*onset_q8
-    idx_ble_store = len(insns); emit(0)                      # ble   lbl_store (日光/阴天 <=0 -> 0 干预)
+    emit(base.enc_movt(9, params_va >> 16))
+    emit(enc_ldr_uimm(0, 9, 0))                              # onset_ratio_q8
+    emit(enc_mul(12, 1, 0))
+    emit(0xE1A03402)                                         # mov r3, r2, lsl #8
+    emit(0xE053300C)                                         # subs r3, r3, ip
+    skip_if(0xD)
+    emit(0xE3530601)                                         # cmp r3, #0x100000
+    emit(0xC3A03601)                                         # cap excess: min slope 16 already gives t=256
+    emit(enc_ldr_uimm(0, 9, 4))
+    emit(enc_mul(3, 0, 3))
+    emit(0xE1A03823)                                         # mov r3, r3, lsr #16
+    emit(base.enc_cmp_imm8(3, 0))
+    skip_if(0x0)
+    emit(0xE3530C01)
+    emit(0x83A03C01)                                         # min(t, 256)
+    emit(base.enc_add_imm8(9, 9, 8))
+    emit(0xE0899188)                                         # add r9, r9, r8, lsl #3
 
-    # t = clamp((raw * slope_q8) >> 16, 0, 256)
-    emit(enc_ldr_uimm(0, 9, 4))                              # ldr   r0, [r9, #4] ; slope_q8
-    emit(enc_mul(12, 3, 0))                                  # mul   ip, r3, r0
-    emit(0xE1A0384C)                                         # mov   r3, ip, asr #16 ; t
-    emit(0xE3530C01)                                         # cmp   r3, #0x100 (256)
-    emit(0xC3A03C01)                                         # movgt r3, #0x100
+    # Keep the calibrated G gain and the rest of the native request intact.
+    # This output is R/G/B at +2/+4/+6. The color unit uses 15-bit gains.
+    for dst_off, delta_off in ((2, 0), (6, 4)):
+        emit(enc_ldr_uimm(0, 9, delta_off))
+        emit(0xE3A0C804)                                     # mov ip, #0x40000
+        emit(enc_mla(0, 3, 0, 12))                           # scale_q18 = (1 << 18) + t * delta
+        emit(base.enc_ldrh_uimm(12, 5, dst_off))
+        emit(0xE082109C)                                     # umull r1, r2, ip, r0
+        emit(0xE2911802)                                     # adds r1, r1, #0x20000
+        emit(0xE2A22000)                                     # adc r2, r2, #0
+        emit(0xE1A01921)                                     # mov r1, r1, lsr #18
+        emit(0xE1811702)                                     # orr r1, r1, r2, lsl #14
+        emit(base.enc_movw(0, 0x7FFF))
+        emit(0xE1510000)                                     # cmp r1, r0
+        emit(0x81A01000)                                     # movhi r1, r0
+        emit(base.enc_strh_uimm(1, 5, dst_off))
 
-    # 按 r8 (0=WA, 1=AA) 定位 (dr_q10, db_q10): r9 = r9 + 8 + (r8 << 3)
-    emit(base.enc_add_imm8(9, 9, 8))                         # add   r9, r9, #8
-    emit(0xE0899188)                                         # add   r9, r9, r8, lsl #3
-
-    # R_new = clamp((R * (262144 + dr_q10 * t) + 131072) >> 18, 128, 2048)
-    emit(enc_ldr_uimm(0, 9, 0))                              # ldr   r0, [r9, #0] ; dr_q10
-    emit(0xE3A0C804)                                         # mov   ip, #0x40000 (1024 << 8)
-    emit(enc_mla(0, 3, 0, 12))                               # mla   r0, r3, r0, ip ; t*dr + 262144 (Rd=r0 != Rm=r3)
-    emit(enc_mul(12, 1, 0))                                  # mul   ip, r1, r0   ; R * scale_r_q18
-    emit(0xE28CC802)                                         # add   ip, ip, #0x20000 (+ 1<<17 四舍五入)
-    emit(0xE1A0194C)                                         # mov   r1, ip, asr #18
-    emit(0xE3510080)                                         # cmp   r1, #128
-    emit(0xB3A01080)                                         # movlt r1, #128
-    emit(0xE3510B02)                                         # cmp   r1, #2048 (0x800)
-    emit(0xC3A01B02)                                         # movgt r1, #2048
-
-    # B_new = clamp((B * (262144 + db_q10 * t) + 131072) >> 18, 128, 2048)
-    emit(enc_ldr_uimm(0, 9, 4))                              # ldr   r0, [r9, #4] ; db_q10
-    emit(0xE3A0C804)                                         # mov   ip, #0x40000
-    emit(enc_mla(0, 3, 0, 12))                               # mla   r0, r3, r0, ip
-    emit(enc_mul(12, 2, 0))                                  # mul   ip, r2, r0
-    emit(0xE28CC802)                                         # add   ip, ip, #0x20000
-    emit(0xE1A0294C)                                         # mov   r2, ip, asr #18
-    emit(0xE3520080)                                         # cmp   r2, #128
-    emit(0xB3A02080)                                         # movlt r2, #128
-    emit(0xE3520B02)                                         # cmp   r2, #2048
-    emit(0xC3A02B02)                                         # movgt r2, #2048
-
-    lbl_store = cur()
-    emit(0xE1C610B2)                                         # strh  r1, [r6, #2] ; 写 R
-    emit(0xE1C620B4)                                         # strh  r2, [r6, #4] ; 写 B
-    emit(0xE8BD1387)                                         # pop   {r0, r1, r2, r7, r8, r9, ip}
-    emit(base.enc_b(cur(), 0x0176300C, cond=0xE))            # b     0x0176300C
-
-    insns[idx_bhi_store] = base.enc_b(start_va + idx_bhi_store * 4, lbl_store, cond=0x8)  # bhi
-    insns[idx_ble_store] = base.enc_b(start_va + idx_ble_store * 4, lbl_store, cond=0xD)  # ble
-    patches.append((XH1_AWB_OUT_HOOK_VA, 0xE30B3B00, t_awb, "StageB AWB WA/AA adaptive gain"))
+    done = cur()
+    emit(0xE8BD130F)                                         # pop {r0-r3, r8, r9, ip}
+    emit(0xE3500000)                                         # displaced cmp r0, #0
+    emit(base.enc_b(cur(), XH1_STILL_WB_HOOK_VA + 4))
+    for index, cond in skip:
+        insns[index] = base.enc_b(start_va + index * 4, done, cond=cond)
+    patches.append((XH1_STILL_WB_HOOK_VA, 0xE3500000, t_awb, "StageB still WB output priority"))
 
     # 2. STUB_EXIF_WB_1002 (挂接 0x018B8EE8: 原 b 0x018B8F68):
     #    AUTO 模式下读取 Main NVRAM WB (+0x243): 12 -> 0x0001 (WA), 13 -> 0x0002 (AA), 其余 -> 0x0000 (AUTO)

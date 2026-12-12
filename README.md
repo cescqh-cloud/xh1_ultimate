@@ -13,6 +13,8 @@
 
 27 档的新增胶片使用重新绘制的矢量标识，拍摄叠层、档位栏和 Q 菜单各有原生尺寸。PF、NF、RV、RT、RS 和 BW 的肩屏使用独立纹理，并在底部显示实时快门、光圈和 ISO。
 
+开发基底的 WA/AA 在普通 P/S/A/M 静态成像请求中应用暖光补偿。原厂测量、单机校准与缓存照常执行，送往成像的增益副本再做一次 R/B 调整。离线回归覆盖新测量和缓存、日光、连续调用、切回 AUTO 及 C1–C7。真机 JPEG、实时取景和机内 RAW 冲图待验收。
+
 > **v1.1.6 测试版（Pre-release）**：新增 **Stage S3 复古胶卷数据背肩屏**（全 22 款 128×128 胶卷盒 + 底部三栏实时 **快门 / 光圈 / ISO**，并在 `设置 → 屏幕设置` 底部新增 **「复古胶卷肩屏：开 / 关」** 原生独立开关，兼容 192 KiB 秒开机快启）。[下载 v1.1.6 测试版快启包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_full.zip) · [v1.1.6 测试版说明](docs/releases/v1.1.6-beta.1.md) · [复古肩屏研究](docs/research/top-lcd-classic/README.md)
 
 > **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
@@ -71,7 +73,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
 | **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项接入图像质量菜单和 C1–C7；v1.1.4 可启用逐档帮助。预设读写有离线覆盖，当前效果的冷启动恢复仍有独立缺口 |
 | **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | v1.1.5 起图像质量主菜单、C1–C7 与 Q 菜单均使用完整 13 档半档（Q 菜单采用富士原生矢量字体右对齐零重叠图标）。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
-| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 修正微调节点与 P/S/A/M 菜单刷新身份，保留原厂 MODE=0。受控暖光计算会改变 R/B、保持 G，日光输入直通；缓存增益路径仍有旁路，成像覆盖未完成 |
+| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 开发基底在普通静态成像请求应用暖光补偿。WA 降 R、升 B，AA 升 R、降 B，G 保持原厂值，日光输入直通。保留原厂 MODE=0 和 C1–C7 保存值 |
 | **全参数 JSON 微调** | 自定义胶片色调、彩色铬蓝力度、WA/AA 暖光拐点与强度暴露在 JSON 配置 | 改完 JSON 后一条命令重编，可调整直出配方 |
 
 ### 新增矢量图标预览（离线 GVFF 渲染）
@@ -131,7 +133,8 @@ xh1_ultimate/
 │   ├── verify_wb_menu.py        # 原厂微调节点与菜单设置提交
 │   ├── verify_wb_identity.py    # 全部 WB 选项的原厂菜单 actor 刷新
 │   ├── verify_wb_persistence.py # WA/AA 的 C1-C7 保存、载入和模型重建
-│   ├── verify_awb_integration.py # 复现缓存增益绕过 WA/AA 的已知问题
+│   ├── verify_awb_integration.py # 核对缓存增益如何进入原厂校准
+│   ├── verify_awb_capture_output.py # 验证静态成像请求的 WA/AA 参数与缓存隔离
 │   ├── verify_top_lcd_film.py   # 原生肩屏选择器、队列、字模指纹与像素混排
 │   ├── verify_effect_help.py    # 三档帮助、标题和参数对应
 │   ├── audit_theme_caves.py     # 开放主题洞区与空间预算审计
@@ -238,7 +241,7 @@ python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
 编辑 [xh1_ultimate_config.json](xh1_ultimate_config.json)：
 - `films.{NC,EB,NN,RA}`：调整 3×3 Q10 色彩矩阵与 28 点 RGB 阶调曲线；
 - `stage_c.{cce,ccfxb}` 保存色彩效果与彩色铬蓝的强、弱档参数。矩阵增量每行之和为 0，保持三个输入通道相等时的矩阵输出。
-- `stage_b`：调整 `onset_ratio_q8`（暖光启动的增益比阈值）、`slope_q8`（爬升斜率）及 `wa_r_delta_q10 / wa_b_delta_q10 / aa_r_delta_q10 / aa_b_delta_q10`（白色优先 / 氛围优先满档力度）。阈值不直接表示 Kelvin；修改参数不会修复缓存增益旁路。
+- `stage_b`：调整 `onset_ratio_q8`（暖光启动的增益比阈值）、`slope_q8`（爬升斜率）及 `wa_r_delta_q10 / wa_b_delta_q10 / aa_r_delta_q10 / aa_b_delta_q10`（白色优先 / 氛围优先满档力度）。阈值采用原厂 B/R 增益比，参数影响静态成像请求。
 
 实验版编辑 [xh1_ultimate_22_experimental.json](xh1_ultimate_22_experimental.json) 的 `extra_films.FC` 和 `extra_films.P4`，修改后用对应构建命令重编。
 
@@ -265,13 +268,14 @@ python scripts/verify_wb_menu.py sd_ultimate_22/ffboot.bin --output wb_menu_resu
 python scripts/verify_wb_identity.py sd_ultimate_22/ffboot.bin --output wb_identity_results.json
 python scripts/verify_wb_persistence.py sd_ultimate_22/ffboot.bin --output wb_persistence_results.json
 python scripts/verify_awb_integration.py sd_ultimate_22/ffboot.bin --output awb_integration_results.json
+python scripts/verify_awb_capture_output.py sd_ultimate_22/ffboot.bin
 python scripts/verify_top_lcd_film.py --stock path/to/orig_ffboot.bin --baseline path/to/v1.1.3_ffboot.bin --image sd_ultimate_22/ffboot.bin --film-count 22 --output top_lcd_results.json
 python scripts/verify_effect_help.py --stock path/to/orig_ffboot.bin --image sd_ultimate_22/ffboot.bin
 ```
 
 基础验收会重新构建镜像并比对 SHA-256。22 档发布包的离线检查覆盖 34 个扩展 GVFF 图标、140 组 RA/ACROS 保存值往返、CC 和 NH 的彩色铬蓝保护、FC/P4 成像参数、半档、待机状态迁移与到期竞态，以及 C1–C7 名称、保存载入、默认重设和版本迁移。20 档也可用基础验收脚本，传入对应镜像和配置。
 
-直接 AWB 检查执行读写、转换、增益及 EXIF 指令，但测量结果和底层接口采用受控输入。菜单提交在显示/ISP 通知前截停；身份检查另执行真实菜单 actor 至选中行写入，覆盖 P/S/A/M × 全部 14 个 WB 选项。C1–C7 检查执行原厂复制、模型重建和显示读取。集成研究在校准入口复现缓存增益旁路，退出 0 只表示旁路成功复现，**不表示成像覆盖已修复**。[证据与复测步骤](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
+直接 AWB 检查在受控输入下执行读写、转换、原厂增益和 EXIF 指令。身份检查执行原厂菜单 actor 至选中行写入，覆盖 P/S/A/M × 全部 14 个 WB 选项。C1–C7 检查执行原厂复制、模型重建和显示读取。`verify_awb_integration.py` 检查原厂校准前的缓存输入。`verify_awb_capture_output.py` 执行原厂静态成像请求的 WB 参数交付，并检查暖光三档、日光、缓存不变和切回 AUTO。以上结果来自离线执行。[历史旁路记录](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
 
 ## 历史扩容记录（v1.1.5 的 25 档边界）
 

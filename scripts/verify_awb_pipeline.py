@@ -1,8 +1,8 @@
 """Execute released ARM instructions with synthetic RAM, not a camera test.
 
 The original AWB estimator and memset are controlled at their entry points.
-The released conversion routine, NVRAM writer/reader, AWB wrapper, injected
-AA/WA arithmetic and EXIF selector execute as ARM instructions in Unicorn.
+The conversion routine, NVRAM writer/reader, AWB wrapper and EXIF selector
+execute in Unicorn. The still output is tested by verify_awb_capture_output.
 """
 from __future__ import annotations
 
@@ -109,8 +109,7 @@ class Machine:
         output = struct.unpack("<3H", self.uc.mem_read(OUT, 6))
         return {
             "input_grb": grb, "awb_status": status, "output_grb": output,
-            "hook_entered": 0x0156D484 in self.visited,
-            "scale_block_entered": 0x0156D4F0 in self.visited,
+            "hook_entered": 0x01762FF0 not in self.visited and status == 0,
             "mocks": self.calls.copy(),
         }
 
@@ -120,7 +119,7 @@ class Machine:
         self.uc.mem_write(RAM + 0x363, bytes([native_mode]))
         result = self.call(0x018B8E88, (RAM,))
         return {"scene_354": scene, "native_wb_363": native_mode,
-                "return": result, "hook_entered": 0x0156D550 in self.visited}
+                "return": result, "hook_entered": 0x018B8EE8 in self.visited}
 
 
 def verify(image: bytes, filename: str = "ffboot.bin") -> dict[str, object]:
@@ -134,6 +133,7 @@ def verify(image: bytes, filename: str = "ffboot.bin") -> dict[str, object]:
     }
     conversion = []
     pipelines = []
+    legacy_wrapper = (struct.unpack_from("<I", image, 0x01762FEC)[0] >> 24) == 0xEA
     for ui in (0, 12, 13):
         bkup = machine.convert(ui, 0, 1)
         mode = machine.convert(ui, 0, 3)
@@ -149,8 +149,13 @@ def verify(image: bytes, filename: str = "ffboot.bin") -> dict[str, object]:
         daylight = machine.awb((302, 642, 512))
         indoor = machine.awb((302, 439, 753))
         exif = machine.exif(native_mode=mode)
-        expected = {0: (302, 380, 877), 12: (302, 338, 991), 13: (302, 441, 755)}[ui]
-        assert tuple(warm["output_grb"]) == expected
+        if legacy_wrapper:
+            expected = {0: (302, 380, 877), 12: (302, 338, 991), 13: (302, 441, 755)}[ui]
+            assert tuple(warm["output_grb"]) == expected
+        else:
+            assert tuple(warm["output_grb"]) == (302, 380, 877)
+            assert tuple(indoor["output_grb"]) == (302, 439, 753)
+            assert warm["hook_entered"] is False
         assert tuple(daylight["output_grb"]) == (302, 642, 512)
         assert exif["return"] == {0: 0, 12: 1, 13: 2}[ui]
         pipelines.append({"ui": ui, "saved_main_243": saved,

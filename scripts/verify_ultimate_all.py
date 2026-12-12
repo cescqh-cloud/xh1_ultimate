@@ -78,15 +78,16 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
             assert (struct.unpack_from("<I", out, va)[0] & 0xFF000000) == 0xEA000000
     print("[3] 高光、阴影档位转换与 seg1 色调入口通过")
 
-    # 3. Stage B AWB WA/AA 钩子反汇编 + 物理色温点仿真 + 5 个 WB 菜单节点
-    for va, name in ((ult.XH1_AWB_OUT_HOOK_VA, "AWB_OUT"), (ult.XH1_EXIF_WB_DEFAULT_VA, "EXIF_WB")):
+    # 3. Stage B 静态成像增益出口、EXIF 与 WB 菜单节点
+    assert base.rd_u32(out, 0x01762FEC) == base.rd_u32(orig, 0x01762FEC), "测光增益必须原样写入缓存"
+    for va, name in ((ult.XH1_STILL_WB_HOOK_VA, "STILL_WB_OUT"), (ult.XH1_EXIF_WB_DEFAULT_VA, "EXIF_WB")):
         w = struct.unpack_from("<I", out, va)[0]
         assert (w & 0xFF000000) == 0xEA000000, f"{name} 钩子异常"
         imm = w & 0xFFFFFF
         if imm & 0x800000:
             imm -= 0x1000000
         dst = (va + 8 + (imm << 2)) & 0xFFFFFFFF
-        if name == "AWB_OUT":
+        if name == "STILL_WB_OUT":
             stub_b_va = dst
     print(f"[4] Stage B 代码桩反汇编 ({stub_b_va:#010x}):")
     n_insns = 0
@@ -106,8 +107,8 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
             return (G, R, B)
         t = min(256, (raw * slope_q8) >> 16)
         dr, db = (wa_dr, wa_db) if wb_ui == 12 else (aa_dr, aa_db)
-        r_new = max(128, min(2048, (R * (262144 + dr * t) + 131072) >> 18))
-        b_new = max(128, min(2048, (B * (262144 + db * t) + 131072) >> 18))
+        r_new = min(0x7FFF, (R * (262144 + dr * t) + 131072) >> 18)
+        b_new = min(0x7FFF, (B * (262144 + db * t) + 131072) >> 18)
         return (G, r_new, b_new)
 
     assert sim_awb(0, 302, 380, 877) == (302, 380, 877)
