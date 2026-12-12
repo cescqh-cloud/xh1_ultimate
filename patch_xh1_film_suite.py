@@ -570,6 +570,36 @@ def _letter_polys(ch: str) -> list[list[tuple[float, float]]]:
         outer = [(0.0, 0.0), (0.24, 0.0), (0.32, 0.24), (0.68, 0.24), (0.76, 0.0), (1.0, 0.0), (0.64, 1.0), (0.36, 1.0)]
         hole = [(0.38, 0.42), (0.50, 0.78), (0.62, 0.42)]
         return [outer, hole]
+    if ch == "W":
+        return [[(0.0, 1.0), (0.20, 1.0), (0.35, 0.32), (0.50, 0.80),
+                 (0.65, 0.32), (0.80, 1.0), (1.0, 1.0), (0.74, 0.0),
+                 (0.58, 0.0), (0.50, 0.42), (0.42, 0.0), (0.26, 0.0)]]
+    if ch == "H":
+        return [[(0.0, 0.0), (0.25, 0.0), (0.25, 0.42), (0.75, 0.42), (0.75, 0.0),
+                 (1.0, 0.0), (1.0, 1.0), (0.75, 1.0), (0.75, 0.61), (0.25, 0.61),
+                 (0.25, 1.0), (0.0, 1.0)]]
+    if ch == "D":
+        outer = [(0.0, 0.0), (0.58, 0.0), (0.82, 0.10), (0.95, 0.30), (1.0, 0.50),
+                 (0.95, 0.70), (0.82, 0.90), (0.58, 1.0), (0.0, 1.0)]
+        hole = [(0.25, 0.18), (0.55, 0.18), (0.70, 0.28), (0.76, 0.50),
+                (0.70, 0.72), (0.55, 0.82), (0.25, 0.82)]
+        return [outer, hole]
+    if ch == "V":
+        return [[(0.0, 1.0), (0.22, 1.0), (0.5, 0.12), (0.78, 1.0), (1.0, 1.0),
+                 (0.62, 0.0), (0.38, 0.0)]]
+    if ch == "S":
+        return [[(0.05, 0.0), (0.82, 0.0), (1.0, 0.15), (1.0, 0.46),
+                 (0.86, 0.59), (0.24, 0.59), (0.22, 0.64), (0.22, 0.75),
+                 (0.27, 0.80), (0.96, 0.80), (0.96, 1.0), (0.16, 1.0),
+                 (0.0, 0.84), (0.0, 0.55), (0.14, 0.40), (0.74, 0.40),
+                 (0.78, 0.36), (0.78, 0.25), (0.73, 0.20), (0.05, 0.20)]]
+    if ch == "T":
+        return [[(0.0, 1.0), (1.0, 1.0), (1.0, 0.78), (0.62, 0.78), (0.62, 0.0),
+                 (0.38, 0.0), (0.38, 0.78), (0.0, 0.78)]]
+    if ch == "M":
+        return [[(0.0, 0.0), (0.28, 0.0), (0.5, 0.42), (0.72, 0.0), (1.0, 0.0),
+                 (1.0, 1.0), (0.76, 1.0), (0.76, 0.45), (0.55, 0.85), (0.45, 0.85),
+                 (0.24, 0.45), (0.24, 1.0), (0.0, 1.0)]]
     raise ValueError(f"不支持的字母: {ch}")
 
 
@@ -633,6 +663,39 @@ def build_film_gvff_set(nc_template_icons: list[dict], ch1: str, ch2: str, use_o
         assert encode_gvff(parse_gvff(payload)) == payload
         out.append({"kind": ic["kind"], "w": ic["w"], "h": ic["h"], "flags": ic["flags"], "payload": payload})
     return out
+
+
+def build_compact_film_gvff_set(templates: list[dict], letters: tuple[str, str]) -> list[dict]:
+    """为拍摄叠层、信息页、主菜单、Q 菜单和档位栏分别绘制双字母标识。"""
+    badge = [[(0.04, 0.18), (0.11, 0.10), (0.89, 0.10), (0.96, 0.18),
+              (0.96, 0.82), (0.89, 0.90), (0.11, 0.90), (0.04, 0.82)]]
+    glyphs = [_letter_polys(letter) for letter in letters]
+    icons = []
+    for icon in templates:
+        graphic = parse_gvff(icon["payload"])
+        native_fill = graphic["paths"][0]["hdr"]
+        graphic["paints"] = [graphic["paints"][1], graphic["paints"][-1]]
+        graphic["paths"] = []
+        # 档位栏为 150×42，沿用原厂图标占用的左侧范围。
+        width = 60 if icon["kind"] == "VALS" else icon["w"]
+        height = icon["h"]
+        bottom = 0 if icon["kind"] in ("OL", "MAIN") else -height
+        background = _map_letter_with_winding(badge, (0, width, bottom, bottom + height), 1.0)
+        foreground = []
+        for polygon, left, right in zip(glyphs, (0.18, 0.54), (0.46, 0.82)):
+            box = (width * left, width * right, bottom + height * 0.26, bottom + height * 0.74)
+            foreground.extend(_map_letter_with_winding(polygon, box, 1.0))
+
+        for paint, subpaths in enumerate((background, foreground)):
+            header = bytearray(native_fill)
+            struct.pack_into("<I", header, 0x10, paint)
+            struct.pack_into("<I", header, 0x18, 0x1900)
+            commands, coords = join_subpaths(subpaths)
+            graphic["paths"].append({"hdr": header, "cmds": commands, "coords": coords})
+        payload = encode_gvff(graphic)
+        assert encode_gvff(parse_gvff(payload)) == payload
+        icons.append({**icon, "payload": payload})
+    return icons
 
 
 # ---------------------------------------------------------------------------

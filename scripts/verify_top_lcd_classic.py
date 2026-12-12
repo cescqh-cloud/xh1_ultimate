@@ -605,7 +605,7 @@ def verify(
                               and draw0[4] == 2 and (draw0[6], draw0[7]) == (0, 0)
                               and draw0[0x46] == 1 and struct.unpack_from("<H", draw0, 0x0A)[0] == gid,
                               (key, len(msgs), cmds[:3], cmds[-1:]))
-                        exp_base_bmp = assets.render_vintage_film_bitmap(mid, with_exposure_bar=True)
+                        exp_base_bmp = assets.render_vintage_film_bitmap(mid, film_count=film_count)
                         exp_full_bmp = assets.overlay_exposure_on_bitmap(exp_base_bmp, *default_exp)
                         # 完整消费 4 条邮箱绘制指令（Slot 0 底图 + Slot 1 快门 + Slot 2 光圈 + Slot 3 ISO）
                         fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
@@ -636,7 +636,7 @@ def verify(
 
         # 2A-bis. 实时曝光三要素边界值全覆盖（高速/极高速/慢门/分秒长曝 G+Z/B 门/手动镜/Auto ISO/空串回退）
         exp_cases = [
-            (24 if film_count == 22 else 19, "4000",  "1.4", "160"),
+            (specs[-1][1], "4000",  "1.4", "160"),
             (19,                             "32000", "2.0", "12800"),
             (14,                             '30"',   "11",  "51200"),
             (18,                             '2GZZ"', "---", "AUTO"),
@@ -652,7 +652,7 @@ def verify(
             fb_e, spi_e, h_e = m_img.render_mailbox_frame(r_exp["msgs"])
             grid_e = unpack_fb_to_logical(fb_e)
             ref_bmp = assets.overlay_exposure_on_bitmap(
-                assets.render_vintage_film_bitmap(mid, with_exposure_bar=True), raw_ss, raw_ap, raw_iso,
+                assets.render_vintage_film_bitmap(mid, film_count=film_count), raw_ss, raw_ap, raw_iso,
             )
             mm = sum(
                 1 for py in range(128) for px in range(128)
@@ -761,7 +761,7 @@ def verify(
             fb_p, _spi_p, _h_p = delayed.render_mailbox_frame(msgs_p)
             grid = unpack_fb_to_logical(fb_p)
             expected = assets.overlay_exposure_on_bitmap(
-                assets.render_vintage_film_bitmap(mid, with_exposure_bar=True), *ev,
+                assets.render_vintage_film_bitmap(mid, film_count=film_count), *ev,
             )
             check("s3_delayed_consumer_pixels", all(
                 grid[y][x] == ((expected[y * 16 + (x >> 3)] >> (7 - (x & 7))) & 1)
@@ -804,7 +804,7 @@ def verify(
         f3 = m_img.dispatch_frame(mode=14, context=0x21, commit=True, nvram_switch=0,
                                   exp_values=("500", "1.4", "1600"), preserve_state=True)
         m_img.render_mailbox_frame(f3["msgs"])
-        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, with_exposure_bar=True)
+        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, film_count=film_count)
         check("s3_cache_frame3_switch_film",
               ac_ok and len(f3["msgs"]) == 34
               and struct.unpack("<I", m_img.uc.mem_read(classic.S2_LAST_TAG_VA, 4))[0] == ac_slot + 1
@@ -839,12 +839,13 @@ def verify(
             i_res = early_img.render_glyphs(tokens, pt[0], pt[1], fill=fill)
             check("early_seg0_stock_pixels", b_res == i_res, (hex(glyph), tokens, pt))
 
+    exp_first = classic.first_exposure_glyph(film_count)
     last_gid = (
         classic.DIAG_SPECS[-1][2]
         if mode == "diag"
-        else (classic.FIRST_EXP_GLYPH + len(assets.EXPOSURE_FONT_SPECS) - 1)
+        else (exp_first + len(assets.EXPOSURE_FONT_SPECS) - 1)
     )
-    probe_glyphs = (0, 0x9F, 0x1DD, 0x1DE, 0x1DF, 0x1E5, classic.FIRST_EXP_GLYPH, last_gid, last_gid + 1, 0x1001, 0xFFFF)
+    probe_glyphs = (0, 0x9F, 0x1DD, 0x1DE, 0x1DF, 0x1E5, exp_first, last_gid, last_gid + 1, 0x1001, 0xFFFF)
     for site, src_reg in classic.LOOKUPS:
         for glyph in probe_glyphs:
             for cpsr in (0xA8000013, 0xF8000013):
@@ -959,7 +960,7 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--mode", choices=classic.CLASSIC_MODES, default="vintage")
-    parser.add_argument("--film-count", type=int, choices=(20, 22), default=22)
+    parser.add_argument("--film-count", type=int, choices=assets.VINTAGE_FILM_COUNTS, default=22)
     parser.add_argument("--preview", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--no-mutations", action="store_true")

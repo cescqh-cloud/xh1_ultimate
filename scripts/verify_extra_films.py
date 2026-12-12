@@ -54,6 +54,12 @@ def convert(cpu, item, value, field_in, field_out):
 
 def test_menu_values(image, films, reala_ui):
     extra_ids = {film["ui_id"] for film in films}
+    custom_ids = extra_ids | {2, 4, 6, reala_ui}
+    tested_icons = {
+        0xF97638: ((1, 150, 42), (4, 36, 36), (6, 36, 36)),  # 档位栏、菜单、拍摄叠层
+        0xF87798: ((4, 80, 48),),  # 照片 Q 格
+        0xF55AC0: ((4, 80, 48),),  # 视频 Q 格
+    }
     for node in (*STILL_MENU_NODES, *MOVIE_MENU_NODES):
         values, display = struct.unpack_from("<II", image, node + 0x14)
         rows = []
@@ -63,6 +69,14 @@ def test_menu_values(image, films, reala_ui):
                 assert struct.unpack_from("<I", image, display + index * 48)[0] == 0xFFFFFFFF
                 break
             rows.append((value, child))
+            if value in custom_ids and not child:
+                for field, width, height in tested_icons.get(node, ()):
+                    icon = struct.unpack_from("<I", image, display + index * 48 + field * 4)[0]
+                    entry = ultimate.NEW_ICO_EXT_VA + (icon - 0xFF000BBB) * 12
+                    assert icon > 0xFF000BBB
+                    dimensions, _, address = struct.unpack_from("<III", image, entry)
+                    assert dimensions == (height << 16) | width, (hex(node), value, hex(icon), dimensions)
+                    assert image[address:address + 4] == b"GVFF"
         else:
             raise AssertionError(f"胶片菜单 {node:#x} 缺少结束行")
         assert len(rows) == len({value for value, _ in rows}), f"胶片菜单 {node:#x} 重复使用同一个界面编号"
@@ -71,9 +85,9 @@ def test_menu_values(image, films, reala_ui):
             matches = rows.count((film["ui_id"], 0))
             assert matches == 1, (hex(node), film["key"], matches)
         if node in (0xF87798, 0xF86C00, 0xF2AE80, 0xF67D18, 0xF55AC0):
-            assert len(rows) == 22
+            assert len(rows) == 20 + len(films)
         elif node in MOVIE_MENU_NODES:
-            assert len(rows) == 16 and extra_ids.issubset({value for value, _ in rows})
+            assert len(rows) == 14 + len(films) and extra_ids.issubset({value for value, _ in rows})
 
 
 def test_fx_blue(cpu):
@@ -228,7 +242,7 @@ def verify(image, films):
     })
     assert cpu.mem_read(CONTEXT + base.CTX_CUSTOM_SLOT_OFF, 1)[0] == 0
     assert cpu.mem_read(CONTEXT + base.CTX_PRESET_OFF, 1)[0] == 9  # ETERNA
-    print("Q 菜单及三组胶片包围列表各有 22 个选项，原厂 ETERNA 回退检查通过")
+    print(f"Q 菜单及三组胶片包围列表各有 {20 + len(films)} 个选项，原厂 ETERNA 回退检查通过")
     test_fx_blue(cpu)
     test_saved_reala(cpu, reala_ui)
 

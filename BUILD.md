@@ -1,4 +1,4 @@
-# X-H1 Ultimate 22 档 v1.1.4 构建指南
+# X-H1 Ultimate 开发基底构建指南
 
 准备 Python 3.10 或更新版本。进入包含 `build_sd.py` 的构建工具目录。
 
@@ -10,7 +10,27 @@
 python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build" --experimental-top-lcd-film --distinct-effect-help
 ```
 
-构建脚本应用 22 档配置、主菜单半档、30 秒熄屏待机和七组 C1–C7 默认配方，将两份启动文件与 `SHA256SUMS.txt` 写入 `sd_build`。要修改胶片参数或七组配方，编辑 `xh1_ultimate_22_experimental.json` 后再次运行构建；`patch_xh1_presets.py` 应与主脚本放在同一目录。
+默认构建应用 22 档配置、主菜单与 Q 菜单半档、30 秒熄屏待机和七组 C1–C7 默认配方。两份启动文件与 `SHA256SUMS.txt` 写入输出目录。胶片参数和七组配方在 `xh1_ultimate_22_experimental.json` 中修改。仅在主菜单和 C1–C7 使用半档时，加上 `--tone-main-menu-only`。
+
+## 构建理光 27 档
+
+```sh
+python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_ricoh" --ricoh --experimental-classic-lcd --distinct-effect-help
+```
+
+`--ricoh` 使用 `xh1_ultimate_27_ricoh.json`。理光正片沿用社区版的 EB 模式编号，另外五款各有独立模式。27 档的肩屏使用 `--experimental-classic-lcd`，可在机身「屏幕设置 → 复古胶卷肩屏」中开关。
+
+自定义肩屏时，在 Ultimate Link 的 Display Studio 中选择 **22 档**并导出 `.xh1theme`。给上面的构建命令加上 `--experimental-open-theme --theme-package "我的主题.xh1theme"`，可用 `examples/open_theme/demo.xh1theme` 试构建。主题在构建时写入 SD 镜像。Link 里为 EB 导出的封面会应用到 27 档的 PF，其余五款理光胶片使用内置封面。[Display Studio 导出说明](https://github.com/cescqh-cloud/xh1_ultimate_link/blob/31610010cb02891bdd7c7bfd2df62a010fc5d445/docs/DISPLAY_STUDIO.md)
+
+生成快启版时，使用本机原版 `FWUP0015.DAT` 和刚生成的 `sd_ricoh/ffboot.bin`。
+
+```sh
+python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --target-boot "sd_ricoh/ffboot.bin" --out "sd_ricoh_fastboot"
+```
+
+把完整或快启输出目录中的两份启动文件一起复制到测试卡根目录。开机组合键和返回原厂的方法见 [SD 卡使用教程](README.md#从测试卡启动和返回原厂)。
+
+## v1.1.4 历史构建记录
 
 v1.1.4 固件包同时启用照片肩屏标识与逐档帮助。`--experimental-top-lcd-film`、`--distinct-effect-help` 均默认关闭；省略两个开关生成原 v1.1.3 对照，单独保留其中一个则只测试对应功能。肩屏仅覆盖 P/S/A/M，原厂副显示屏设置中需选择胶片模拟图标项。[定位、资源和验证](docs/research/top-lcd-film/README.md)
 

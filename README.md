@@ -7,13 +7,19 @@
 
 [下载 v1.1.5 快启版（稳定推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
 
+## 开发基底
+
+同一套源码支持默认 22 档和 `--ricoh` 27 档，两套配置都可以使用复古肩屏和开放主题。27 档沿用社区编号，在 EB 的位置显示理光正片，并加入负片、鲜艳、复古、标准和黑白。默认 22 档继续使用 ETERNA Bleach Bypass。[构建指南](BUILD.md#构建理光-27-档) · [社区提交说明](docs/research/community-27-film-v116/README_改动说明.md)
+
+27 档的新增胶片使用重新绘制的矢量标识，拍摄叠层、档位栏和 Q 菜单各有原生尺寸。PF、NF、RV、RT、RS 和 BW 的肩屏使用独立纹理，并在底部显示实时快门、光圈和 ISO。
+
 > **v1.1.6 测试版（Pre-release）**：新增 **Stage S3 复古胶卷数据背肩屏**（全 22 款 128×128 胶卷盒 + 底部三栏实时 **快门 / 光圈 / ISO**，并在 `设置 → 屏幕设置` 底部新增 **「复古胶卷肩屏：开 / 关」** 原生独立开关，兼容 192 KiB 秒开机快启）。[下载 v1.1.6 测试版快启包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_full.zip) · [v1.1.6 测试版说明](docs/releases/v1.1.6-beta.1.md) · [复古肩屏研究](docs/research/top-lcd-classic/README.md)
 
 > **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
 
 ### 实验构建：开放主题（`.xh1theme`）— 离线通过，真机待测，**不提供发布包**
 
-Stage S3T 允许把自备图片做成 128×128 单色肩屏主题，在**构建时**导入 SD 启动镜像。
+Stage S3T 允许把自备图片做成 128×128 单色肩屏主题，在**构建时**导入 SD 启动镜像。Ultimate Link 的 Display Studio 也可以导出该格式，理光 27 档接受其中的 22 档主题。[Link 主题构建步骤](BUILD.md#构建理光-27-档)
 
 ```bash
 python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_theme \
@@ -267,7 +273,9 @@ python scripts/verify_effect_help.py --stock path/to/orig_ffboot.bin --image sd_
 
 直接 AWB 检查执行读写、转换、增益及 EXIF 指令，但测量结果和底层接口采用受控输入。菜单提交在显示/ISP 通知前截停；身份检查另执行真实菜单 actor 至选中行写入，覆盖 P/S/A/M × 全部 14 个 WB 选项。C1–C7 检查执行原厂复制、模型重建和显示读取。集成研究在校准入口复现缓存增益旁路，退出 0 只表示旁路成功复现，**不表示成像覆盖已修复**。[证据与复测步骤](docs/research/v1.1.3/README.md#aa-氛围优先白平衡)
 
-## 滤镜继续扩容的已知限制（25 档边界）
+## 历史扩容记录（v1.1.5 的 25 档边界）
+
+以下边界记录针对发布版 v1.1.5。开发基底的理光 27 档沿用独立分支扩展后的模式映射，并重新核验了菜单、RAW、EXIF 和肩屏路径。[27 档构建](BUILD.md#构建理光-27-档)
 
 经对 X-H1 2.15 全固件反汇编核查，**原厂菜单引擎本身并没有 24 项硬上限**（菜单状态数组 `0x012D2EC4 + 0x20` 为 992 B，UI Core 缓存 `0x02510EA0` 可装 1,000 项，原厂自带 41/31/28 项菜单）。在当前 v1.1.5（22 档）基础上继续往里加滤镜，**加到第 25 款就卡死**主要由以下 5 处补丁边界触发：
 

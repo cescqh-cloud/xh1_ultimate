@@ -146,7 +146,8 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
     icon_limit = base.rd_u32(out, base.ICO_EXT_MAX_REFS[0])
     last_icon_id = ((icon_limit >> 4) & 0xF000) | (icon_limit & 0xFFF)
     icon_count = last_icon_id - 0x0BBB
-    assert icon_count in ((24, 34) if stock_tone or tone_main_menu_only else (30, 40))
+    tone_icons = 0 if stock_tone or tone_main_menu_only else 6
+    assert icon_count in {5 * extra_films + 4 + tone_icons for extra_films in (4, 6, 11)}
     for idx in range(1, icon_count + 1):
         wh, fl, ptr = struct.unpack_from("<III", out, ult.NEW_ICO_EXT_VA + idx * 12)
         assert out[ptr : ptr + 4] == b"GVFF"

@@ -385,11 +385,11 @@ def build_s1_dispatch_hook(stub_va: int, templates_va: int) -> tuple[bytes, list
 # ===========================================================================
 # S2/S3 复古胶卷 + 实时曝光参数（全 22 款 / 20 档边界 + LZ77 + 原生菜单开关）
 # ===========================================================================
-def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
-    """按本次构建档位（20 或 22）返回启用的复古胶卷规格列表。"""
-    if film_count not in (20, 22):
-        raise ValueError(f"复古肩屏仅支持 20 或 22 档构建，当前={film_count}")
-    return [s for s in assets.VINTAGE_FILM_SPECS if film_count == 22 or s[7]]
+active_vintage_specs = assets.active_vintage_specs
+
+
+def first_exposure_glyph(film_count: int) -> int:
+    return max(FIRST_EXP_GLYPH, FIRST_CLASSIC_GLYPH + film_count)
 
 
 def build_s3_char_tables() -> bytes:
@@ -433,11 +433,14 @@ def build_s2_vintage_bundle(
     specs = active_vintage_specs(film_count)
     film_specs_32 = top_lcd.selected_films(films_for_32x26) if films_for_32x26 else []
     first_glyph = top_lcd.FIRST_GLYPH if film_specs_32 else FIRST_CLASSIC_GLYPH
+    exp_first = first_exposure_glyph(film_count)
     if with_exposure_bar:
-        last_glyph = FIRST_EXP_GLYPH + len(assets.EXPOSURE_FONT_SPECS) - 1
+        last_glyph = exp_first + len(assets.EXPOSURE_FONT_SPECS) - 1
     else:
         last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
     extra_descriptors = list(extra_descriptors or [])
+    if any(gid <= last_glyph for gid, _w, _h, _ptr in extra_descriptors):
+        raise ValueError("开放主题字模与内置封面或曝光字模重叠")
     for gid, w, h, ptr in extra_descriptors:
         if gid > last_glyph:
             last_glyph = gid
@@ -467,7 +470,7 @@ def build_s2_vintage_bundle(
     exp_glyph_meta = {}
     if with_exposure_bar:
         for idx, (ch, gw, _rows) in enumerate(assets.EXPOSURE_FONT_SPECS):
-            gid = FIRST_EXP_GLYPH + idx
+            gid = exp_first + idx
             _cidx, _cw, gbytes = assets.EXPOSURE_CHAR_MAP[ch]
             ptr = alloc_seg0_tail(gbytes)
             struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, gw, assets.EXPOSURE_FONT_HEIGHT, 0, ptr)
@@ -479,7 +482,7 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, w, h, 0, ptr)
 
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
-    mode_to_slot = bytearray([0xFF] * 25)
+    mode_to_slot = bytearray([0xFF] * (32 if film_count == 27 else 25))
     ptr_table_size = len(specs) * 4
     compressed_blob = bytearray(ptr_table_size)
     vintage_meta = {}
@@ -489,7 +492,9 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 128, 128, 0, S2_DECOMP_BUF_VA)
         mode_to_slot[mode_id] = slot_idx
 
-        raw_bmp = assets.render_vintage_film_bitmap(mode_id, with_exposure_bar=with_exposure_bar)
+        raw_bmp = assets.render_vintage_film_bitmap(
+            mode_id, with_exposure_bar=with_exposure_bar, film_count=film_count,
+        )
         comp = fb_lz.lz_compress(raw_bmp)
         # 往返强校验，确保任意一张的压缩流在运行时都 100% 比特级可还原
         dec, end_i = fb_lz.lz_decompress(comp, 0)
@@ -559,7 +564,7 @@ def build_s2_vintage_bundle(
             "descriptor_va": hex(SEG0_TAIL_START),
             "first_glyph": hex(first_glyph),
             "last_glyph": hex(last_glyph),
-            "first_exp_glyph": hex(FIRST_EXP_GLYPH) if with_exposure_bar else None,
+            "first_exp_glyph": hex(exp_first) if with_exposure_bar else None,
             "decomp_buf_va": hex(S2_DECOMP_BUF_VA),
             "last_tag_va": hex(S2_LAST_TAG_VA),
             "base_tpl_va": hex(S2_BASE_TPL_VA),
@@ -579,7 +584,7 @@ def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int, film_count: int = 2
     """仅由 DotLCD 位图消费点调用，按 glyph_id 更新单一 2 KiB 缓存。
 
     严格限定仅对 [FIRST_CLASSIC_GLYPH .. FIRST_CLASSIC_GLYPH + film_count - 1] 执行 LZ77 解压；
-    32×26 胶片字模 (<0x1E5) 与静态 11px 曝光字模 (>=0x1FB) 直接零延迟返回。
+    32×26 胶片字模与静态 11px 曝光字模直接返回。
     """
     words: list[int] = []
     labels: dict[str, int] = {}
@@ -603,7 +608,7 @@ def build_s2_bitmap_prepare(stub_va: int, ptr_table_va: int, film_count: int = 2
     emit(0xE0504002)                      # subs r4, r0, r2 ; slot_idx
     branch("done", cond=3)                # bcc  done (< 0x1E5: 32×26 字模跳过)
     emit(arm.enc_cmp_imm8(4, film_count)) # cmp  r4, #film_count
-    branch("done", cond=2)                # bcs  done (>= 0x1FB: 静态曝光字模跳过)
+    branch("done", cond=2)                # bcs  done（超出内置封面编号）
     load_u32(5, S2_LAST_TAG_VA)
     emit(0xE5956000)                      # ldr r6, [r5]
     emit(arm.enc_add_imm8(7, 4, 1))
@@ -658,6 +663,7 @@ def build_s2_dispatch_hook(
     nvram_switch_va: int = CLASSIC_LCD_NVRAM_VA,
     theme_map_va: int | None = None,
     theme_first_glyph: int | None = None,
+    film_count: int = 22,
 ) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """构建 Stage S3 复古胶卷 + 实时快门/光圈/ISO + 独立菜单开关调度汇编桩。
 
@@ -714,7 +720,7 @@ def build_s2_dispatch_hook(
 
     # 3. 实时胶片 MODE 查表映射至 slot_idx (0..N-1)，未知/越界/20档屏蔽项均为 0xFF
     emit(0xE5D3C06F)                      # ldrb ip, [r3, #0x6F]   ; live MODE
-    emit(arm.enc_cmp_imm8(12, 24))
+    emit(arm.enc_cmp_imm8(12, 29 if film_count == 27 else 24))
     branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
     load_u32(3, mode_map_va)
     emit(0xE7D3C00C)                      # ldrb ip, [r3, ip]      ; slot_idx
@@ -909,7 +915,7 @@ def build_s2_dispatch_hook(
         load_u32(0, char_tables_va)       # r0 = char_tables (0..127 gid_off, 128..255 width)
         emit(arm.enc_mov_imm(1, 0))       # r1 = total_w
         emit(arm.enc_mov_imm(2, 0))       # r2 = idx
-        emit(arm.enc_movw(12, FIRST_EXP_GLYPH))
+        emit(arm.enc_movw(12, first_exposure_glyph(film_count)))
         mark("eq_loop")
         emit(0xE7D43002)                  # ldrb r3, [r4, r2]
         emit(arm.enc_cmp_imm8(3, 0))

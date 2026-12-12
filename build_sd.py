@@ -1,4 +1,4 @@
-"""从本地原厂固件构建 X-H1 2.15 Ultimate 22 胶片 SD 镜像。"""
+"""从本地原厂固件构建 X-H1 2.15 Ultimate SD 镜像。"""
 
 import argparse
 import hashlib
@@ -15,14 +15,15 @@ def main() -> None:
     parser.add_argument("--stock-sd", type=Path, required=True, help="含原版 ffboot.bin 和 ffsys.bin 的目录")
     parser.add_argument("--gfx-dat", type=Path, required=True, help="GFX 50S 4.52 的 GXUP0001.DAT")
     parser.add_argument("--out", type=Path, help="输出到新目录")
+    parser.add_argument("--ricoh", action="store_true", help="构建含理光胶片的 27 档配置（默认使用原 22 档）")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
     parser.add_argument("--experimental-classic-lcd", action="store_true",
-                        help="构建复古胶卷肩屏实验包（默认关闭，含全 22 款复古胶卷 + 实时光圈/快门/ISO 与屏幕设置原生开关）")
+                        help="构建复古胶卷肩屏实验包（默认关闭，含实时光圈/快门/ISO 与屏幕设置原生开关）")
     parser.add_argument("--classic-lcd-mode", choices=("vintage", "vintage-always", "diag"), default="vintage",
                         help="复古肩屏模式：vintage（默认，在「屏幕设置 -> 复古胶卷肩屏」独立开关）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--experimental-open-theme", action="store_true",
-                        help="构建构建时导入开放主题资源的实验包（默认关闭，需与 --experimental-classic-lcd 同用）")
+                        help="构建时导入开放主题资源（默认关闭，需与 --experimental-classic-lcd 同用）")
     parser.add_argument("--theme-package", type=Path, help="供 --experimental-open-theme 使用的 .xh1theme 包路径")
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
@@ -46,6 +47,9 @@ def main() -> None:
         default_out += "_open_theme"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
+    if args.ricoh:
+        default_out += "_ricoh"
+    config = root / ("xh1_ultimate_27_ricoh.json" if args.ricoh else "xh1_ultimate_22_experimental.json")
     output = (args.out or Path(default_out)).resolve()
     if output.exists():
         parser.error(f"输出目录已存在，请指定新目录 {output}")
@@ -56,7 +60,7 @@ def main() -> None:
             stock_boot,
             gfx,
             staging / "ffboot.bin",
-            config_override=root / "xh1_ultimate_22_experimental.json",
+            config_override=config,
             standby_seconds=30,
             tone_main_menu_only=tone_main_menu_only,
             experimental_top_lcd_film=args.experimental_top_lcd_film,
@@ -74,16 +78,17 @@ def main() -> None:
         )
         staging.rename(output)
     tone_scope = "主菜单半档" if tone_main_menu_only else "全菜单（含 Q 菜单）0.5 档"
-    print(f"22 款胶片、{tone_scope}及 30 秒熄屏待机已构建到 {output}")
+    film_count = 20 + len(result["experimental_films"])
+    print(f"{film_count} 款胶片、{tone_scope}及 30 秒熄屏待机已构建到 {output}")
     if args.experimental_top_lcd_film:
         print("肩屏胶片标识实验包：离线构建，真机待测。")
     if args.experimental_classic_lcd:
         if args.classic_lcd_mode == "diag":
             print("复古肩屏 S1 大尺寸诊断包：NC=32×26 / EB=64×64 / NN=96×96 / RA=128×128，其余胶片保持原厂肩屏。")
         elif args.classic_lcd_mode == "vintage":
-            print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO）：可在「屏幕设置 → 复古胶卷肩屏」随时开关，关闭即 100% 切回原厂专业肩屏。")
+            print(f"复古胶卷肩屏 S3 包（全 {film_count} 款 128×128 + 实时快门/光圈/ISO）：可在「屏幕设置 → 复古胶卷肩屏」随时开关，关闭即切回原厂专业肩屏。")
         else:
-            print("复古胶卷肩屏 S3 包（全 22 款 128×128 + 实时快门/光圈/ISO，静态拍照 P/S/A/M 始终显示）。")
+            print(f"复古胶卷肩屏 S3 包（全 {film_count} 款 128×128 + 实时快门/光圈/ISO，静态拍照 P/S/A/M 始终显示）。")
     if args.experimental_open_theme:
         print(f"开放主题实验包：已嵌入 {args.theme_package}，离线构建，真机待测。")
     if args.distinct_effect_help:

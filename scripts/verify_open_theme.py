@@ -110,18 +110,19 @@ def derive_layout(image: bytes, package) -> dict:
     builtin_run, theme_run = runs
     desc_va = builtin_run[0] - classic.FIRST_CLASSIC_GLYPH * 8
     film_count = len(builtin_run)
-    if film_count not in (20, 22):
+    if film_count not in assets.VINTAGE_FILM_COUNTS:
         raise ValueError(f"无法识别的内置胶片档位: {film_count}")
-    if theme_run[0] != desc_va + open_theme.FIRST_OPEN_THEME_GLYPH * 8:
+    first_theme = open_theme.first_theme_glyph(film_count)
+    if theme_run[0] != desc_va + first_theme * 8:
         raise ValueError(
             f"自定义 glyph 段未紧跟曝光字模: {theme_run[0]:#x} != "
-            f"{desc_va + open_theme.FIRST_OPEN_THEME_GLYPH * 8:#x}"
+            f"{desc_va + first_theme * 8:#x}"
         )
 
     # 2. 内置 vintage 压缩包
     specs = classic.active_vintage_specs(film_count)
     builtin_streams = [
-        fb_lz.lz_compress(assets.render_vintage_film_bitmap(spec[1], with_exposure_bar=True))
+        fb_lz.lz_compress(assets.render_vintage_film_bitmap(spec[1], film_count=film_count))
         for spec in specs
     ]
     builtin_stream_va = _find_unique(image, b"".join(builtin_streams), entry2_lo, entry2_hi)
@@ -152,7 +153,7 @@ def derive_layout(image: bytes, package) -> dict:
         )
 
     # 4. 两张 MODE 映射表（28 B）
-    builtin_map = bytearray([0xFF] * 25)
+    builtin_map = bytearray([0xFF] * (32 if film_count == 27 else 25))
     for slot_idx, spec in enumerate(specs):
         builtin_map[spec[1]] = slot_idx
     builtin_mode_map_va = _find_unique(image, bytes(builtin_map) + b"\xFF\xFF\xFF", ro_lo, ro_hi)
@@ -250,7 +251,7 @@ def verify(
         check("theme_lz_roundtrip", dec == bmp and end_i == len(comp), (mode_id, end_i))
 
     # 自定义 glyph 描述符
-    first_custom = open_theme.FIRST_OPEN_THEME_GLYPH
+    first_custom = open_theme.first_theme_glyph(film_count)
     for idx, (mode_id, _bmp) in enumerate(resources):
         gid = first_custom + idx
         w, h, _r, ptr = struct.unpack_from("<BBHI", image, layout["descriptor_va"] + gid * 8)
@@ -339,7 +340,7 @@ def verify(
 
             base_bmp = (
                 theme_bitmap_by_mode[mid] if kind == "theme"
-                else assets.render_vintage_film_bitmap(mid, with_exposure_bar=True)
+                else assets.render_vintage_film_bitmap(mid, film_count=film_count)
             )
             full_bmp = assets.overlay_exposure_on_bitmap(base_bmp, *DEFAULT_EXP)
             fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
@@ -373,7 +374,7 @@ def verify(
     # 主题位图与内置位图必须互异（否则「命中」无法从像素上证明）
     for mode_id, bmp in resources:
         check("theme_distinct_from_builtin",
-              bmp != assets.render_vintage_film_bitmap(mode_id, with_exposure_bar=True),
+              bmp != assets.render_vintage_film_bitmap(mode_id, film_count=film_count),
               mode_id)
 
     # ---- 4. 缓存 tag 命名空间与快速切换 -------------------------------
@@ -412,7 +413,7 @@ def verify(
         gid, kind = exp
         base_bmp = (
             theme_bitmap_by_mode[mid] if kind == "theme"
-            else assets.render_vintage_film_bitmap(mid, with_exposure_bar=True)
+            else assets.render_vintage_film_bitmap(mid, film_count=film_count)
         )
         check("fast_switch_no_cross_contamination",
               bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == base_bmp
@@ -534,7 +535,7 @@ def verify(
         grid_p = unpack_fb_to_logical(fb_p)
         base_bmp = (
             theme_bitmap_by_mode[mid] if mid in theme_slot_by_mode
-            else assets.render_vintage_film_bitmap(mid, with_exposure_bar=True)
+            else assets.render_vintage_film_bitmap(mid, film_count=film_count)
         )
         expected = assets.overlay_exposure_on_bitmap(base_bmp, *ev)
         check("delayed_consumer_pixels", all(

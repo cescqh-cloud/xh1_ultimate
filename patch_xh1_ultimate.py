@@ -44,7 +44,7 @@ import patch_xh1_open_theme as open_theme  # noqa: E402
 # Entry 2 (FDL Font: 0x006F0000..0x00780330, MMU mapped to 0x00790000) 尾区 60 KB 空洞
 ENTRY2_CAVE_START = 0x00781000
 ENTRY2_CAVE_END   = 0x0078FFC0
-NEW_ICO_EXT_VA    = 0x00781000  # 最多 64 个图标 (64 x 12 = 768 B) -> 0x00781300
+NEW_ICO_EXT_VA    = 0x00781000  # 每项 12 B，表尾不得越过 NEW_MSG_EXT_VA
 NEW_MSG_EXT_VA    = 0x00781400  # 最多 64 条文案 (64 x 66 = 4224 B) -> 0x00782480
 ENTRY2_DYN_START  = 0x00782800  # CapTableIndex / C1-C7 白名单 / 新增菜单 / 未来阶段 A/B 资源
 
@@ -79,7 +79,8 @@ CCFXB_C17_OFF  = presets.PROFILE_MAIN_OFF + presets.CFXB_OFF
 
 # seg0 核心系统表地址
 SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
-EXPERIMENTAL_FILM_KEYS = ("FC", "P4")
+BASE_EXTRA_FILM_KEYS = ("FC", "P4")
+EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -1412,35 +1413,56 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
 # 7. 主构建流程
 # ---------------------------------------------------------------------------
 def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
-    """为实验胶片分配固定编号，保持 C1–C7 和 RAW 的模式映射稳定。"""
+    """为 22 档与理光 27 档构建分配稳定的胶片编号。"""
     if "extra_films" not in config:
         return []
     extras = config["extra_films"]
-    if not isinstance(extras, dict) or set(extras) != set(EXPERIMENTAL_FILM_KEYS):
-        raise ValueError("extra_films 需要 FC 和 P4 两组实验参数")
+    if not isinstance(extras, dict) or extras.keys() not in (
+        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS),
+    ):
+        raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW")
+    table = {
+        "FC": dict(slot=5, ui=25, mode=23, dev=21, ptp=0x14, after=1,
+                   title="FORTE CHROME", zh="高饱和反转片实验风格", en="Vivid reversal film study",
+                   letters=("F", "C")),
+        "P4": dict(slot=6, ui=26, mode=24, dev=22, ptp=0x15, after=12,
+                   title="PORTRA 400", zh="柔和肤色彩负片实验风格", en="Soft colour negative study",
+                   letters=("P", "4")),
+        "NF": dict(slot=7, ui=28, mode=25, dev=23, ptp=0x16, after=2,
+                   title="RICOH NEGATIVE", zh="理光负片，浓郁负片色彩", en="Ricoh negative film",
+                   letters=("N", "F")),
+        "RV": dict(slot=8, ui=29, mode=26, dev=24, ptp=0x17, after=28,
+                   title="RICOH VIVID", zh="理光鲜艳，高饱和通透", en="Ricoh vivid",
+                   letters=("R", "V")),
+        "RT": dict(slot=9, ui=30, mode=27, dev=25, ptp=0x18, after=29,
+                   title="RICOH RETRO", zh="理光复古，浓郁低反差", en="Ricoh retro",
+                   letters=("R", "T")),
+        "RS": dict(slot=10, ui=31, mode=28, dev=26, ptp=0x19, after=30,
+                   title="RICOH STANDARD", zh="理光标准，自然通透", en="Ricoh standard",
+                   letters=("R", "S")),
+        "BW": dict(slot=11, ui=32, mode=29, dev=27, ptp=0x1A, after=31,
+                   title="RICOH B&W", zh="理光黑白，暗部硬朗", en="Ricoh monochrome",
+                   letters=("B", "W")),
+    }
     films = []
-    descriptions = (
-        ("FORTE CHROME", "高饱和反转片实验风格", "Vivid reversal film study"),
-        ("PORTRA 400", "柔和肤色彩负片实验风格", "Soft colour negative study"),
-    )
-    for index, (key, (title, chinese, english)) in enumerate(zip(EXPERIMENTAL_FILM_KEYS, descriptions)):
+    for key in EXPERIMENTAL_FILM_KEYS[:len(extras)]:
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
+        t = table[key]
         films.append({
             "key": key,
-            "slot": 5 + index,
-            # 21–24 是固件的 MAX / IGNORE / BACKUP_GET / PREV_GET。
-            "ui_id": 25 + index,
-            "mode_id": 23 + index,
-            "bkup_id": 23 + index,
-            "dev_id": 21 + index,
-            "ptp_id": 0x14 + index,
-            "insert_after_ui": (1, 12)[index],  # Velvia / PRO Neg. Std
-            "letters": tuple(key),
+            "slot": t["slot"],
+            "ui_id": t["ui"],
+            "mode_id": t["mode"],
+            "bkup_id": t["mode"],
+            "dev_id": t["dev"],
+            "ptp_id": t["ptp"],
+            "insert_after_ui": t["after"],
+            "letters": t["letters"],
             "use_official_nc_gvff": False,
-            "title": title,
-            "comment": chinese if use_chinese else english,
+            "title": t["title"],
+            "comment": t["zh"] if use_chinese else t["en"],
             "matrix_q10": spec["matrix_q10"],
             "curves_rgb": spec["curves_rgb"],
         })
@@ -1540,6 +1562,9 @@ def patch_ffboot_ultimate(
         extra_films = experimental_film_specs(ov, use_chinese)
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
+    ricoh_profile = len(extra_films) == len(EXPERIMENTAL_FILM_KEYS)
+    if ricoh_profile:
+        next(film for film in films if film["key"] == "EB")["letters"] = ("P", "F")
 
     for f in films:
         if len(f["matrix_q10"]) != 9 or any(not (-4096 <= v <= 4095) for v in f["matrix_q10"]):
@@ -1606,9 +1631,13 @@ def patch_ffboot_ultimate(
     total_icons = 0
     for f in films:
         ch1, ch2 = f["letters"]
-        icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
+        if ricoh_profile:
+            icon_set = base.build_compact_film_gvff_set(nc_template_icons, f["letters"])
+        else:
+            icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
         f["ico_ids"] = {}
-        alloc_icon = alloc_entry2 if f["key"] in EXPERIMENTAL_FILM_KEYS else alloc_gvff
+        # 理光配置采用紧凑图标，存入 GVFF 以给 Entry2 的肩屏及主题资源留空间。
+        alloc_icon = alloc_entry2 if f["key"] in BASE_EXTRA_FILM_KEYS else alloc_gvff
         for ic in icon_set:
             va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
             wh = (ic["h"] << 16) | ic["w"]
@@ -1648,7 +1677,7 @@ def patch_ffboot_ultimate(
         total_icons += 1
 
     max_ico_id = (next_ico_id - 1) & 0xFFFF
-    base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_CAVE_END, NEW_ICO_EXT_VA, bytes(ico_ext_blob), "NEW_ICO_EXT")
+    base.wr_zero_cave(buf, ENTRY2_CAVE_START, NEW_MSG_EXT_VA, NEW_ICO_EXT_VA, bytes(ico_ext_blob), "NEW_ICO_EXT")
     for va in base.ICO_EXT_BASE_REFS:
         base.patch_movw_movt_addr(buf, va, base.OLD_ICO_EXT_VA, NEW_ICO_EXT_VA, "ICO_EXT base")
     for va in base.ICO_EXT_MAX_REFS:
@@ -2294,7 +2323,9 @@ def patch_ffboot_ultimate(
                 seg1_head_cursor, entry2_pack_va, film_count=film_total,
             )
             builtin_pack_len = sum(
-                len(top_lcd_classic.fb_lz.lz_compress(top_lcd_classic.assets.render_vintage_film_bitmap(mode_id, with_exposure_bar=True)))
+                len(top_lcd_classic.fb_lz.lz_compress(
+                    top_lcd_classic.assets.render_vintage_film_bitmap(mode_id, film_count=film_total)
+                ))
                 for _slot, mode_id, *_rest in top_lcd_classic.active_vintage_specs(film_total)
             ) + film_total * 4
             builtin_pack_len = (builtin_pack_len + 3) & ~3
@@ -2357,7 +2388,8 @@ def patch_ffboot_ultimate(
                 dynamic_toggle=dyn_toggle,
                 char_tables_va=char_tables_va,
                 theme_map_va=theme_map_va if open_theme_bundle else None,
-                theme_first_glyph=open_theme.FIRST_OPEN_THEME_GLYPH if open_theme_bundle else None,
+                theme_first_glyph=open_theme.first_theme_glyph(film_total) if open_theme_bundle else None,
+                film_count=film_total,
             )
             s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S3_DISPATCH")
             all_lcd_patches = [*s2_res["lookup_patches"], *s2_hook_patches]

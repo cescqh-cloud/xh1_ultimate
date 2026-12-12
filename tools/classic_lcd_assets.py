@@ -45,6 +45,29 @@ VINTAGE_FILM_SPECS: tuple[tuple[int, int, str, str, str, str, str, bool], ...] =
     (21, 24, "P4",      "P400",  "PORTRAIT 400",  "400",    "portra_400",  False),
 )
 
+RICOH_POSITIVE_SPEC = (17, 20, "EB", "PF", "POSITIVE FILM", "100", "ricoh_diagonal", True)
+RICOH_VINTAGE_SPECS = (
+    (22, 25, "NF", "NF", "NEGATIVE FILM", "400", "ricoh_negative", False),
+    (23, 26, "RV", "RV", "VIVID", "100", "ricoh_bars", False),
+    (24, 27, "RT", "RT", "RETRO", "400", "ricoh_retro", False),
+    (25, 28, "RS", "RS", "STANDARD", "100", "ricoh_grid", False),
+    (26, 29, "BW", "BW", "B&W", "MONO", "ricoh_mono", False),
+)
+VINTAGE_FILM_COUNTS = (20, 22, 27)
+
+
+def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
+    if film_count == 20:
+        return [spec for spec in VINTAGE_FILM_SPECS if spec[7]]
+    if film_count == 22:
+        return list(VINTAGE_FILM_SPECS)
+    if film_count == 27:
+        return [
+            *(RICOH_POSITIVE_SPEC if spec[2] == "EB" else spec for spec in VINTAGE_FILM_SPECS),
+            *RICOH_VINTAGE_SPECS,
+        ]
+    raise ValueError(f"无法识别的复古肩屏胶片档位: {film_count}")
+
 # 清晰锐利的 5×7 大写/数字/符号像素字库（支持整数倍放大，零抗锯齿毛边）
 FONT_5X7: dict[str, tuple[str, ...]] = {
     "A": ("01110", "10001", "10001", "11111", "10001", "10001", "10001"),
@@ -644,18 +667,49 @@ def _draw_pattern_zone(cv: Canvas1bpp, x0: int, y0: int, x1: int, y1: int, patte
                 cv.set(x, y, val)
 
 
-def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True) -> bytes:
+def _draw_ricoh_cover(cv: Canvas1bpp, code: str, title: str, tag: str, style: str) -> None:
+    patterns = {
+        "ricoh_diagonal": "diag",
+        "ricoh_negative": "checker",
+        "ricoh_bars": "bars",
+        "ricoh_retro": "hlines",
+        "ricoh_grid": "grid",
+        "ricoh_mono": "grain",
+    }
+    _draw_sprockets_top_bottom(cv, dark_band=True, band_h=12)
+    cv.fill_rect(5, 14, 123, 26, 1)
+    cv.fill_rect(91, 16, 120, 24, 0)
+    cv.draw_text_centered("RICOH", 7, 87, 17, val=0)
+    cv.draw_text_centered(tag, 91, 120, 17)
+
+    cv.rect(5, 27, 123, 82, 1)
+    dark = style == "ricoh_mono"
+    ink = int(not dark)
+    cv.fill_rect(6, 28, 122, 81, int(dark))
+    _draw_pattern_zone(cv, 9, 31, 30, 78, patterns[style], val=ink)
+    cv.vline(33, 30, 79, ink)
+    cv.draw_text_centered(code, 35, 121, 32, scale=5, val=ink)
+    cv.draw_text_centered(title, 35, 121, 71, val=ink)
+
+
+def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, film_count: int = 22) -> bytes:
     """渲染指定 MODE ID 的 128×128 1bpp 原创复古胶卷盒标签。
 
     with_exposure_bar=True（Stage S3 默认）：保留复古胶片齿孔与每款招牌大字主视觉，
     底部 y=84..114 统一为三栏复古数据背曝光槽（SHUTTER | F-NO | ISO），供实时叠加。
     """
-    spec_map = {s[1]: s for s in VINTAGE_FILM_SPECS}
+    spec_map = {s[1]: s for s in active_vintage_specs(film_count)}
     if mode_id not in spec_map:
         raise ValueError(f"不支持的复古肩屏胶片 MODE ID: {mode_id}")
     _slot, _mid, key, big_code, sub_title, tag_right, style, _in20 = spec_map[mode_id]
 
     cv = Canvas1bpp(128, 128, fill=0)
+
+    if style.startswith("ricoh_"):
+        _draw_ricoh_cover(cv, big_code, sub_title, tag_right, style)
+        if with_exposure_bar:
+            _draw_exposure_data_bar(cv)
+        return cv.to_1bpp()
 
     if with_exposure_bar:
         # ---- Stage S3 构图：12px 上下齿孔 + y=13..82 复古胶卷盒主视觉 + y=84..114 实时曝光三栏 ----
@@ -1116,10 +1170,10 @@ def export_contact_sheet(
     scale: int = 2,
     invert: bool = False,
 ) -> dict:
-    """导出全部 22 款（或 20 款）原创复古胶卷标签的离线拼图总览与 SHA-256 校验清单。"""
+    """导出所选胶片配置的肩屏拼图与 SHA-256 校验清单。"""
     from PIL import Image, ImageDraw
 
-    specs = [s for s in VINTAGE_FILM_SPECS if film_count == 22 or s[7]]
+    specs = active_vintage_specs(film_count)
     cols = 6
     rows = (len(specs) + cols - 1) // cols
     tile = 128 * scale
@@ -1132,7 +1186,7 @@ def export_contact_sheet(
 
     manifest: dict[str, dict] = {}
     for idx, (_slot, mode_id, key, big_code, sub_title, _tag, _style, _in20) in enumerate(specs):
-        bmp = render_vintage_film_bitmap(mode_id)
+        bmp = render_vintage_film_bitmap(mode_id, film_count=film_count)
         sha = hashlib.sha256(bmp).hexdigest()
         manifest[key] = {
             "mode_id": mode_id,
@@ -1158,7 +1212,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--sheet", type=Path, help="导出 22 款复古胶卷总览图路径 (PNG)")
     ap.add_argument("--manifest", type=Path, help="导出各款资源 SHA-256 校验 JSON")
-    ap.add_argument("--film-count", type=int, choices=(20, 22), default=22)
+    ap.add_argument("--film-count", type=int, choices=VINTAGE_FILM_COUNTS, default=22)
     ap.add_argument("--scale", type=int, default=2)
     ap.add_argument("--invert", action="store_true", help="导出反色（黑底白字）预览")
     ap.add_argument("--import-img", type=Path, help="可选：测试导入单张 PNG/PBM 并转为 128×128 1bpp")

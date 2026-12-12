@@ -27,10 +27,14 @@ OPEN_THEME_MODE_MAP_PAD = 3
 OPEN_THEME_MAX_RESOURCES = 22
 
 
+def first_theme_glyph(film_count: int) -> int:
+    return FIRST_OPEN_THEME_GLYPH + classic.first_exposure_glyph(film_count) - classic.FIRST_EXP_GLYPH
+
+
 def active_theme_resources(package: ThemePackage, film_count: int) -> list[tuple[int, bytes]]:
-    """按当前 20/22 档构建筛选资源，返回 (mode_id, bitmap)；同 MODE 不允许重复。"""
-    if film_count not in (20, 22):
-        raise ValueError(f"开放主题仅支持 20 或 22 档构建，当前={film_count}")
+    """按主题文件的档位筛选资源。27 档沿用 22 档主题，新增模式使用内置封面。"""
+    if film_count not in (20, 22, 27):
+        raise ValueError(f"无法识别的胶片档位: {film_count}")
     selected: list[tuple[int, bytes]] = []
     seen: set[int] = set()
     for resource, bitmap in zip(package.manifest.resources, package.bitmaps):
@@ -67,8 +71,9 @@ def build_open_theme_bundle(
     pack = bytearray(len(resources) * 4)
     mode_map = bytearray([0xFF] * 25)
     meta_resources = {}
+    first_glyph = first_theme_glyph(film_count)
     for idx, (mode_id, bitmap) in enumerate(resources):
-        gid = FIRST_OPEN_THEME_GLYPH + idx
+        gid = first_glyph + idx
         struct.pack_into("<BBHI", desc_table, idx * 8, 128, 128, 0, classic.S2_DECOMP_BUF_VA)
         comp = fb_lz.lz_compress(bitmap)
         dec, end_i = fb_lz.lz_decompress(comp, 0)
@@ -98,8 +103,8 @@ def build_open_theme_bundle(
         "format_version": package.manifest.version if hasattr(package.manifest, "version") else 1,
         "film_count": film_count,
         "resource_count": len(resources),
-        "first_glyph": hex(FIRST_OPEN_THEME_GLYPH),
-        "last_glyph": hex(FIRST_OPEN_THEME_GLYPH + len(resources) - 1),
+        "first_glyph": hex(first_glyph),
+        "last_glyph": hex(first_glyph + len(resources) - 1),
         "descriptor_bytes": len(desc_table),
         "entry2_pack_va": hex(entry2_pack_va + builtin_pack_bytes),
         "entry2_pack_bytes": len(pack),
@@ -161,7 +166,7 @@ def build_open_theme_bitmap_prepare(
     emit(0xE7960104)                      # ldr r0, [r6, r4, lsl #2]
     branch("decompress", cond=14)
     mark("custom")
-    load_u32(2, FIRST_OPEN_THEME_GLYPH)
+    load_u32(2, first_theme_glyph(builtin_film_count))
     emit(0xE0504002)                      # subs r4, r0, r2
     branch("done", cond=3)
     emit(arm.enc_cmp_imm8(4, theme_resource_count))
