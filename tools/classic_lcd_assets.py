@@ -53,7 +53,8 @@ RICOH_VINTAGE_SPECS = (
     (25, 28, "RS", "RS", "STANDARD", "100", "ricoh_grid", False),
     (26, 29, "BW", "BW", "B&W", "MONO", "ricoh_mono", False),
 )
-VINTAGE_FILM_COUNTS = (20, 22, 27)
+NATURAL_SPEC = (27, 30, "HN", "HN", "HASSELBLAD", "DAYLIGHT", "natural_daylight", False)
+VINTAGE_FILM_COUNTS = (20, 22, 27, 28)
 
 
 def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
@@ -61,10 +62,11 @@ def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str,
         return [spec for spec in VINTAGE_FILM_SPECS if spec[7]]
     if film_count == 22:
         return list(VINTAGE_FILM_SPECS)
-    if film_count == 27:
+    if film_count in (27, 28):
         return [
             *(RICOH_POSITIVE_SPEC if spec[2] == "EB" else spec for spec in VINTAGE_FILM_SPECS),
             *RICOH_VINTAGE_SPECS,
+            *([NATURAL_SPEC] if film_count == 28 else []),
         ]
     raise ValueError(f"无法识别的复古肩屏胶片档位: {film_count}")
 
@@ -704,6 +706,19 @@ def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, 
     _slot, _mid, key, big_code, sub_title, tag_right, style, _in20 = spec_map[mode_id]
 
     cv = Canvas1bpp(128, 128, fill=0)
+
+    if style == "natural_daylight":
+        _draw_sprockets_top_bottom(cv, dark_band=True, band_h=12)
+        cv.fill_rect(5, 14, 123, 27, 1)
+        cv.draw_text_centered(sub_title, 5, 123, 17, gap=4, val=0)
+        cv.rect(5, 28, 123, 82, 1)
+        cv.draw_text_centered(big_code, 5, 123, 32, scale=5, gap=8, bold=True)
+        cv.draw_text_centered(tag_right, 5, 123, 71, gap=2)
+        cv.hline(12, 30, 74)
+        cv.hline(98, 116, 74)
+        if with_exposure_bar:
+            _draw_exposure_data_bar(cv)
+        return cv.to_1bpp()
 
     if style.startswith("ricoh_"):
         _draw_ricoh_cover(cv, big_code, sub_title, tag_right, style)

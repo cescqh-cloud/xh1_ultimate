@@ -45,7 +45,7 @@ import patch_xh1_open_theme as open_theme  # noqa: E402
 ENTRY2_CAVE_START = 0x00781000
 ENTRY2_CAVE_END   = 0x0078FFC0
 NEW_ICO_EXT_VA    = 0x00781000  # 每项 12 B，表尾不得越过 NEW_MSG_EXT_VA
-NEW_MSG_EXT_VA    = 0x00781400  # 最多 64 条文案 (64 x 66 = 4224 B) -> 0x00782480
+NEW_MSG_EXT_VA    = 0x00781400  # 到 ENTRY2_DYN_START 最多容纳 77 条 66 B 文案
 ENTRY2_DYN_START  = 0x00782800  # CapTableIndex / C1-C7 白名单 / 新增菜单 / 未来阶段 A/B 资源
 
 # seg0 .text 尾区可执行空洞 [0x00E78940..0x00E78FE0) (1,696 B)
@@ -81,6 +81,7 @@ CCFXB_C17_OFF  = presets.PROFILE_MAIN_OFF + presets.CFXB_OFF
 SEG0_CONV_INDEX_VA   = base.SEG0_CONV_INDEX_VA
 BASE_EXTRA_FILM_KEYS = ("FC", "P4")
 EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
+NATURAL_FILM_KEYS = (*EXPERIMENTAL_FILM_KEYS, "HN")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -179,6 +180,8 @@ WB_AUTO_SM_GVFF = 0x003EE678  # 原厂 36x36 AUTO 小图标 (0xFF00061D) GVFF �
 
 # seg1 阶段 B 精确挂钩点
 XH1_STILL_WB_HOOK_VA  = 0x01869B44  # cmp r0, #0 after the still R/G/B parameters are copied
+XH1_PREVIEW_WB_HOOK_VA = 0x017622D4  # last store in the preview init/refresh setter
+XH1_PREVIEW_GRB_VA = 0x02052E64      # before the common exposure multiplier in 0x019105ec
 XH1_EXIF_WB_DEFAULT_VA = 0x018B8EE8  # 原 0xEA00001E b 0x018B8F68 (EXIF 0x1002 AUTO 出口)
 XH1_WB_UI_HOOK_VA      = 0x0173644C  # 原 0xE3500F81 cmp r0, #0x204
 
@@ -1293,7 +1296,7 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     # calibration and both gain caches complete before this handoff. Leave
     # them native so cached and freshly measured gains are adjusted once.
     t_awb = cur()
-    emit(0xE92D130F)                                         # push {r0-r3, r8, r9, ip}
+    emit(0xE92D533F)                                         # push {r0-r5, r8, r9, ip, lr}
     skip: list[tuple[int, int]] = []
 
     def skip_if(cond: int) -> None:
@@ -1313,6 +1316,48 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(base.enc_cmp_imm8(1, 1))
     skip_if(0x9)                                            # special record classes 7/8
 
+    # 0x01866794 saves the primary pre-shift measurement at +296c. A change
+    # of the recalculation flag or record variant alone must not select a
+    # different warmth. Fall back to the AUTO copy only if R/B are missing.
+    emit(base.enc_movw(0, 0x296C))
+    emit(0xE0840000)                                         # add r0, r4, r0
+    emit(base.enc_ldrh_uimm(1, 0, 2))
+    emit(base.enc_ldrh_uimm(2, 0, 4))
+    emit(base.enc_cmp_imm8(1, 0))
+    emit(0x13520000)                                         # cmpne r2, #0
+    emit(base.enc_movw(1, 0x0CAE, cond=0x0))
+    emit(0x00840001)                                         # addeq r0, r4, r1
+    emit(0xE1A04000)                                         # mov r4, r0
+    still_call = len(insns)
+    emit(0)
+    done = cur()
+    emit(0xE8BD533F)
+    emit(0xE3500000)                                         # displaced cmp r0, #0
+    emit(base.enc_b(cur(), XH1_STILL_WB_HOOK_VA + 4))
+    for index, cond in skip:
+        insns[index] = base.enc_b(start_va + index * 4, done, cond=cond)
+    skip.clear()
+    patches.append((XH1_STILL_WB_HOOK_VA, 0xE3500000, t_awb, "StageB still WB output priority"))
+
+    # 0x01906214 and 0x019068b4 each pass a fresh, calibrated RGB triple.
+    # Adjust only the output copy at +aa/ac/ae, never the live meter/cache.
+    t_preview = cur()
+    emit(0xE1C03ABE)                                         # displaced strh r3, [r0, #0xae]
+    emit(0xE92D537F)                                         # also save r6 (setter pushed fp)
+    emit(0xE10F6000)                                         # mrs r6, apsr
+    emit(base.enc_add_imm8(5, 0, 0xA8))
+    emit(base.enc_movw(4, XH1_PREVIEW_GRB_VA & 0xFFFF))
+    emit(base.enc_movt(4, XH1_PREVIEW_GRB_VA >> 16))
+    preview_call = len(insns)
+    emit(0)
+    emit(0xE128F006)                                         # msr apsr_nzcvq, r6
+    emit(0xE8BD537F)
+    emit(base.enc_b(cur(), XH1_PREVIEW_WB_HOOK_VA + 4))
+    patches.append((XH1_PREVIEW_WB_HOOK_VA, 0xE1C03ABE, t_preview, "StageB live WB output priority"))
+
+    # Shared priority function. r4 = unshifted GRB, r5+2 = calibrated RGB.
+    for index in (still_call, preview_call):
+        insns[index] = base.enc_b(start_va + index * 4, cur(), link=True)
     emit(base.enc_movw(2, 0x0BA8))
     emit(base.enc_movt(2, 0x0130))
     emit(enc_ldrb_uimm(1, 2, 0))
@@ -1329,18 +1374,8 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
     emit(base.enc_cmp_imm8(8, 1))
     skip_if(0x8)
 
-    # Derive warmth from the unshifted main measurement after a primary
-    # recalculation. The cached and alternate paths use the AUTO cache.
-    emit(base.enc_movw(0, 0x0CAE))
-    emit(base.enc_cmp_imm8(7, 3))                            # alternate gain record
-    emit(0x03A01000)                                         # moveq r1, #0
-    emit(base.enc_movw(1, 0x2E4A, cond=0x1))
-    emit(0x17D41001)                                         # ldrbne r1, [r4, r1]
-    emit(base.enc_cmp_imm8(1, 1))
-    emit(base.enc_movw(0, 0x296C, cond=0x0))
-    emit(0xE0840000)                                         # add r0, r4, r0
-    emit(base.enc_ldrh_uimm(1, 0, 2))                        # R
-    emit(base.enc_ldrh_uimm(2, 0, 4))                        # B
+    emit(base.enc_ldrh_uimm(1, 4, 2))                        # R
+    emit(base.enc_ldrh_uimm(2, 4, 4))                        # B
     emit(base.enc_cmp_imm8(1, 0))
     emit(0x13520000)                                         # cmpne r2, #0
     skip_if(0x0)
@@ -1381,12 +1416,9 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
         emit(base.enc_strh_uimm(1, 5, dst_off))
 
     done = cur()
-    emit(0xE8BD130F)                                         # pop {r0-r3, r8, r9, ip}
-    emit(0xE3500000)                                         # displaced cmp r0, #0
-    emit(base.enc_b(cur(), XH1_STILL_WB_HOOK_VA + 4))
+    emit(0xE12FFF1E)                                         # bx lr
     for index, cond in skip:
         insns[index] = base.enc_b(start_va + index * 4, done, cond=cond)
-    patches.append((XH1_STILL_WB_HOOK_VA, 0xE3500000, t_awb, "StageB still WB output priority"))
 
     # 2. STUB_EXIF_WB_1002 (挂接 0x018B8EE8: 原 b 0x018B8F68):
     #    AUTO 模式下读取 Main NVRAM WB (+0x243): 12 -> 0x0001 (WA), 13 -> 0x0002 (AA), 其余 -> 0x0000 (AUTO)
@@ -1436,15 +1468,33 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int) -> tuple[bytes, list[
 # ---------------------------------------------------------------------------
 # 7. 主构建流程
 # ---------------------------------------------------------------------------
+def load_ultimate_config(path: Path) -> dict:
+    """The optional HN overlay can only append to the bundled 27-film profile."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "extends" not in data:
+        return data
+    if (data["extends"] != "xh1_ultimate_27_ricoh.json"
+            or data.keys() - {"extends", "extra_films", "research"}
+            or not isinstance(data.get("extra_films"), dict)
+            or data["extra_films"].keys() != {"HN"}):
+        raise ValueError("Natural Color 配置只允许在 27 档基础上追加 HN")
+    base_path = Path(__file__).resolve().with_name("xh1_ultimate_27_ricoh.json")
+    profile = json.loads(base_path.read_text(encoding="utf-8"))
+    if profile["extra_films"].keys() != set(EXPERIMENTAL_FILM_KEYS):
+        raise ValueError("理光 27 档基底不完整")
+    profile["extra_films"]["HN"] = data["extra_films"]["HN"]
+    return profile
+
+
 def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
-    """为 22 档与理光 27 档构建分配稳定的胶片编号。"""
+    """固定旧版编号。HN 只追加到理光 27 档的尾部。"""
     if "extra_films" not in config:
         return []
     extras = config["extra_films"]
     if not isinstance(extras, dict) or extras.keys() not in (
-        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS),
+        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS),
     ):
-        raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW")
+        raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW，可选追加 HN")
     table = {
         "FC": dict(slot=5, ui=25, mode=23, dev=21, ptp=0x14, after=1,
                    title="FORTE CHROME", zh="高饱和反转片实验风格", en="Vivid reversal film study",
@@ -1467,9 +1517,13 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         "BW": dict(slot=11, ui=32, mode=29, dev=27, ptp=0x1A, after=31,
                    title="RICOH B&W", zh="理光黑白，暗部硬朗", en="Ricoh monochrome",
                    letters=("B", "W")),
+        "HN": dict(slot=12, ui=33, mode=30, dev=28, ptp=0x1B, after=32,
+                   title="HASSELBLAD",
+                   zh="哈苏自然色实验版，日光下肤色柔和", en="Natural color daylight test",
+                   letters=("H", "N")),
     }
     films = []
-    for key in EXPERIMENTAL_FILM_KEYS[:len(extras)]:
+    for key in NATURAL_FILM_KEYS[:len(extras)]:
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
@@ -1569,7 +1623,7 @@ def patch_ffboot_ultimate(
     custom_presets = None
 
     if config_override is not None:
-        ov = json.loads(config_override.read_text(encoding="utf-8"))
+        ov = load_ultimate_config(config_override)
         films_ov = ov.get("films", ov)
         for f in films:
             if f["key"] in films_ov:
@@ -1586,7 +1640,7 @@ def patch_ffboot_ultimate(
         extra_films = experimental_film_specs(ov, use_chinese)
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
-    ricoh_profile = len(extra_films) == len(EXPERIMENTAL_FILM_KEYS)
+    ricoh_profile = any(f["key"] == "NF" for f in extra_films)
     if ricoh_profile:
         next(film for film in films if film["key"] == "EB")["letters"] = ("P", "F")
 
@@ -1601,6 +1655,12 @@ def patch_ffboot_ultimate(
         if any(type(value) is not int or not 0 <= value <= 16383
                for channel in f["curves_rgb"] for value in channel):
             raise ValueError(f"{f['key']} 曲线需要 0 到 16383 的整数控制点")
+        if f["key"] == "HN":
+            m = f["matrix_q10"]
+            if any(sum(m[i:i+3]) != 1024 for i in (0, 3, 6)):
+                raise ValueError("HN 矩阵每行之和应为 1024")
+            if any(ch[0] != 0 or ch != sorted(ch) for ch in f["curves_rgb"]):
+                raise ValueError("HN 曲线应从 0 单调上升")
     validate_stage_c_config(stage_c)
     validate_stage_b_config(stage_b)
 
@@ -1778,7 +1838,7 @@ def patch_ffboot_ultimate(
         }
 
     max_msg_id = next_msg_id - 1
-    base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_CAVE_END, NEW_MSG_EXT_VA, bytes(msg_ext_blob), "NEW_MSG_EXT")
+    base.wr_zero_cave(buf, ENTRY2_CAVE_START, ENTRY2_DYN_START, NEW_MSG_EXT_VA, bytes(msg_ext_blob), "NEW_MSG_EXT")
     for va in base.MSG_EXT_BASE_REFS:
         base.patch_movw_movt_addr(buf, va, base.OLD_MSG_EXT_VA, NEW_MSG_EXT_VA, "MSG_EXT base")
     for va in base.MSG_EXT_MAX_F79_REFS:

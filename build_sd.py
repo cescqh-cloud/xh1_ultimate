@@ -16,6 +16,7 @@ def main() -> None:
     parser.add_argument("--gfx-dat", type=Path, required=True, help="GFX 50S 4.52 的 GXUP0001.DAT")
     parser.add_argument("--out", type=Path, help="输出到新目录")
     parser.add_argument("--ricoh", action="store_true", help="构建含理光胶片的 27 档配置（默认使用原 22 档）")
+    parser.add_argument("--natural-color", action="store_true", help="在理光 27 档上追加日光实验胶片 HN，保留 RA")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
                         help="构建独立的照片肩屏胶片标识实验包（默认关闭）")
     parser.add_argument("--experimental-classic-lcd", action="store_true",
@@ -47,9 +48,13 @@ def main() -> None:
         default_out += "_open_theme"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
-    if args.ricoh:
-        default_out += "_ricoh"
-    config = root / ("xh1_ultimate_27_ricoh.json" if args.ricoh else "xh1_ultimate_22_experimental.json")
+    if args.natural_color:
+        default_out += "_ricoh_hn"
+        config = root / "xh1_natural_color_experimental.json"
+    else:
+        if args.ricoh:
+            default_out += "_ricoh"
+        config = root / ("xh1_ultimate_27_ricoh.json" if args.ricoh else "xh1_ultimate_22_experimental.json")
     output = (args.out or Path(default_out)).resolve()
     if output.exists():
         parser.error(f"输出目录已存在，请指定新目录 {output}")

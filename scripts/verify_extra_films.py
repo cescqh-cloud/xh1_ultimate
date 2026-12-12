@@ -1,7 +1,6 @@
 """离线执行 22 胶片实验构建的 ARM 分支。需要 Python unicorn。"""
 
 import argparse
-import json
 import struct
 import sys
 from pathlib import Path
@@ -131,14 +130,16 @@ def test_fx_blue(cpu):
     print("CC / NH 蓝色增强旁路，普通色彩效果和 PROVIA / PRO Neg. Std 蓝色增强通过")
 
 
-def test_saved_reala(cpu, reala_ui, *, check_conversion=True):
+def test_saved_reala(cpu, reala_ui, *, check_conversion=True, extra_films=()):
     settings = [(0x264, 7, 0x293)]  # 当前胶片
     settings.extend((0x264, slot, 0xF51 + slot * 0x100) for slot in range(7))
     settings.extend((0x26C + index, 7, 0x299 + index) for index in range(6))
+    pairs = [(14, 17), (15, 18), (16, 19), (17, 20), (22, reala_ui)]
+    pairs.extend((film["bkup_id"], film["ui_id"]) for film in extra_films)
     for bank in (0, 1):
         for item, slot, offset in settings:
             address = ultimate.NVRAM_MAIN_BASE + bank * ultimate.NVRAM_BANK_STRIDE + offset
-            for saved, expected_ui in ((14, 17), (15, 18), (16, 19), (17, 20), (22, reala_ui)):
+            for saved, expected_ui in pairs:
                 if check_conversion:
                     assert convert(cpu, item, expected_ui, 0, 1) == saved
                 value = bytes([saved])
@@ -244,7 +245,7 @@ def verify(image, films):
     assert cpu.mem_read(CONTEXT + base.CTX_PRESET_OFF, 1)[0] == 9  # ETERNA
     print(f"Q 菜单及三组胶片包围列表各有 {20 + len(films)} 个选项，原厂 ETERNA 回退检查通过")
     test_fx_blue(cpu)
-    test_saved_reala(cpu, reala_ui)
+    test_saved_reala(cpu, reala_ui, extra_films=films)
 
 
 def main():
@@ -252,7 +253,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
-    config = json.loads(args.config.read_text(encoding="utf-8"))
+    config = ultimate.load_ultimate_config(args.config)
     films = ultimate.experimental_film_specs(config, use_chinese=True)
     if not films:
         parser.error("请提供带 extra_films 的实验配置")

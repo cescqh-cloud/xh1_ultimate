@@ -665,11 +665,36 @@ def build_film_gvff_set(nc_template_icons: list[dict], ch1: str, ch2: str, use_o
     return out
 
 
+def _winged_h_paths(width: int, height: int, bottom: int):
+    """HN 的翼形 H。字形按高度等比缩放，宽版 Q 格不横向拉伸。"""
+    # 左右留白、上下留白、切角、字高。VALS 只使用左侧 60 像素。
+    left, top, corner, cap = {
+        (36, 36): (1, 3, 4, 20),
+        (60, 30): (5, 2, 4, 18),
+        (80, 48): (5, 4, 5, 29),
+        (60, 42): (2, 4, 5, 24),
+    }[width, height]
+    right, foot = width - left, height - top
+    frame = [(left+corner, top), (right-corner, top), (right, top+corner),
+             (right, foot-corner), (right-corner, foot), (left+corner, foot),
+             (left, foot-corner), (left, top+corner)]
+    wing = [(0, 0), (13.7, 0), (11.6, 8), (19, 8), (21.1, 0), (26, 0),
+            (20.75, 20), (15.85, 20), (17.95, 12), (10.55, 12), (8.45, 20),
+            (3.55, 20), (7.25, 6), (5, 6), (3.55, 4), (7.77, 4), (8.1, 2.7), (2, 2.7)]
+    # 草图采用左上原点。沿用模板的原点与朝向，并略向左补偿斜体重心。
+    canvas = (0, 1, bottom + height, bottom + height - 1)
+    mark = [(width / 2 - 0.4 + (x - 13) * cap / 20, height / 2 + (y - 10) * cap / 20)
+            for x, y in wing]
+    return (_map_letter_with_winding([frame], canvas, -1.0),
+            _map_letter_with_winding([mark], canvas, -1.0))
+
+
 def build_compact_film_gvff_set(templates: list[dict], letters: tuple[str, str]) -> list[dict]:
-    """为拍摄叠层、信息页、主菜单、Q 菜单和档位栏分别绘制双字母标识。"""
+    """为拍摄叠层、信息页、主菜单、Q 菜单和档位栏分别绘制胶片标识。"""
     badge = [[(0.04, 0.18), (0.11, 0.10), (0.89, 0.10), (0.96, 0.18),
               (0.96, 0.82), (0.89, 0.90), (0.11, 0.90), (0.04, 0.82)]]
-    glyphs = [_letter_polys(letter) for letter in letters]
+    winged_h = letters == ("H", "N")
+    glyphs = [] if winged_h else [_letter_polys(letter) for letter in letters]
     icons = []
     for icon in templates:
         graphic = parse_gvff(icon["payload"])
@@ -680,11 +705,14 @@ def build_compact_film_gvff_set(templates: list[dict], letters: tuple[str, str])
         width = 60 if icon["kind"] == "VALS" else icon["w"]
         height = icon["h"]
         bottom = 0 if icon["kind"] in ("OL", "MAIN") else -height
-        background = _map_letter_with_winding(badge, (0, width, bottom, bottom + height), 1.0)
-        foreground = []
-        for polygon, left, right in zip(glyphs, (0.18, 0.54), (0.46, 0.82)):
-            box = (width * left, width * right, bottom + height * 0.26, bottom + height * 0.74)
-            foreground.extend(_map_letter_with_winding(polygon, box, 1.0))
+        if winged_h:
+            background, foreground = _winged_h_paths(width, height, bottom)
+        else:
+            background = _map_letter_with_winding(badge, (0, width, bottom, bottom + height), 1.0)
+            foreground = []
+            for polygon, left, right in zip(glyphs, (0.18, 0.54), (0.46, 0.82)):
+                box = (width * left, width * right, bottom + height * 0.26, bottom + height * 0.74)
+                foreground.extend(_map_letter_with_winding(polygon, box, 1.0))
 
         for paint, subpaths in enumerate((background, foreground)):
             header = bytearray(native_fill)

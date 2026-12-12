@@ -80,7 +80,9 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
 
     # 3. Stage B 静态成像增益出口、EXIF 与 WB 菜单节点
     assert base.rd_u32(out, 0x01762FEC) == base.rd_u32(orig, 0x01762FEC), "测光增益必须原样写入缓存"
-    for va, name in ((ult.XH1_STILL_WB_HOOK_VA, "STILL_WB_OUT"), (ult.XH1_EXIF_WB_DEFAULT_VA, "EXIF_WB")):
+    for va, name in ((ult.XH1_STILL_WB_HOOK_VA, "STILL_WB_OUT"),
+                     (ult.XH1_PREVIEW_WB_HOOK_VA, "PREVIEW_WB_OUT"),
+                     (ult.XH1_EXIF_WB_DEFAULT_VA, "EXIF_WB")):
         w = struct.unpack_from("<I", out, va)[0]
         assert (w & 0xFF000000) == 0xEA000000, f"{name} 钩子异常"
         imm = w & 0xFFFFFF
@@ -148,7 +150,7 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
     last_icon_id = ((icon_limit >> 4) & 0xF000) | (icon_limit & 0xFFF)
     icon_count = last_icon_id - 0x0BBB
     tone_icons = 0 if stock_tone or tone_main_menu_only else 6
-    assert icon_count in {5 * extra_films + 4 + tone_icons for extra_films in (4, 6, 11)}
+    assert icon_count in {5 * extra_films + 4 + tone_icons for extra_films in (4, 6, 11, 12)}
     for idx in range(1, icon_count + 1):
         wh, fl, ptr = struct.unpack_from("<III", out, ult.NEW_ICO_EXT_VA + idx * 12)
         assert out[ptr : ptr + 4] == b"GVFF"

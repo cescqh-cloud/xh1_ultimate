@@ -153,7 +153,7 @@ def derive_layout(image: bytes, package) -> dict:
         )
 
     # 4. 两张 MODE 映射表（28 B）
-    builtin_map = bytearray([0xFF] * (32 if film_count == 27 else 25))
+    builtin_map = bytearray([0xFF] * (32 if film_count >= 27 else 25))
     for slot_idx, spec in enumerate(specs):
         builtin_map[spec[1]] = slot_idx
     builtin_mode_map_va = _find_unique(image, bytes(builtin_map) + b"\xFF\xFF\xFF", ro_lo, ro_hi)

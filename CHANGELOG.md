@@ -1,7 +1,7 @@
 # 更新日志 (Changelog)
 
 > 致敬并基于 [Yiliiiiiiii/fujifilm-xt3-r6-firmware](https://github.com/Yiliiiiiiii/fujifilm-xt3-r6-firmware) 的功能蓝图，针对 **Fujifilm X-H1（Ver. 2.15 / X-Processor Pro）** 独立逆向移植与重构。  
-> 纯内存 SD 卡双启动（仅替换 `ffboot.bin`），零刷机、零覆盖原厂 16 款胶片、拔卡秒回原厂。
+> 通过 SD 卡启动，保留原厂 16 款胶片。请配套使用同一包内的 `ffboot.bin` 和 `ffsys.bin`。正常关机、取卡后可常规启动，拍摄设置可能保留。
 
 ---
 
@@ -38,6 +38,14 @@
 - [格式规范](docs/research/top-lcd-classic/OPEN_THEME_FORMAT.md) ·
   [真机清单](docs/research/top-lcd-classic/HARDWARE_CHECKLIST_OPEN_THEME.md) ·
   [研究记录](docs/research/top-lcd-classic/README.md#七stage-s3t开放主题构建时资源导入)
+
+## v1.1.6-beta.2 · 28 款胶片与 VPB-XH1 快启适配（2026-12-12）
+
+- 在[社区理光 27 款配置](docs/research/community-27-film-v116/README_改动说明.md)上新增 HASSELBLAD 日光实验档。对比 beta.1，理光正片 PF 使用了 EB 的位置。换版前请记录原有配方。
+- 菜单、Q 格和拍摄页采用翼形 H。复古肩屏增加 HN 日光封面，保留全部 28 款的实时快门、光圈和 ISO 显示。
+- WA / AA 取景初始化、刷新和静态输出共用暖光补偿，减少半按时因计算路径不同引起的色偏。
+- 移植 [dengjunhao303-dotcom 的 PR #2](https://github.com/cescqh-cloud/xh1_ultimate/pull/2)。裸机与 VPB-XH1 共用快启包。完整包保留原加载流程。合并版已通过离线检查，真机待测。
+- [下载与回退](docs/releases/v1.1.6-beta.2.md) · [图标、肩屏与验证记录](docs/research/v1.1.6-beta.2/README.md) · [日光对照方法](docs/research/hn-daylight-test.md)
 
 ## v1.1.6 测试版 (`v1.1.6-beta.1`) — 复古胶卷数据背肩屏（实时光圈/快门/ISO + 菜单开关）
 

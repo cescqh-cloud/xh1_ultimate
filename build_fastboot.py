@@ -31,7 +31,8 @@ from fw_tools import dis  # noqa: E402
 # ---------------------------------------------------------------------------
 # 内存布局常量（严格避开 0x00011D20..0x00023600 BSS/栈区及 0x00040000 内核入口）
 # ---------------------------------------------------------------------------
-BOOT0_VA          = 0x00024000  # MPIDR 守卫 (20 B) + 472 B 原版 0x00103000 绿灯电源跳板
+BOOT_SOURCE_VA    = 0x00010ED4  # X-H1 2.15 Loader 启动源（RAM）
+BOOT0_VA          = 0x00024000  # 主核判断 20 B + 可选手柄适配 16 B + 电源跳板 472 B
 STAGE_A_VA        = 0x00024200  # Stage-A (Loader 0x0000069C 钩子, 120 B)
 TBL_PTRS_VA       = 0x000242F0  # [seg1_ptr, gvff_entry2_ptr, seg2_ptr, seg0_ptr]
 PATCH_DATA_START  = 0x00024300  # 打包后的 4 组差分补丁表起始地址
@@ -213,19 +214,33 @@ def unpack_pure_flash_215(fwup_dat: Path) -> bytes:
     return bytes(pure)
 
 
-def build_boot0_trampoline(stock_boot: bytes) -> bytes:
-    """Boot-0：MPIDR 主核守卫 + 472 B 原版 0x00103000 绿灯/电源保持跳板（100% 位置无关）。"""
+def build_boot0_trampoline(stock_boot: bytes, force_boot_source: int | None = None) -> bytes:
+    """仅主核在进入电源跳板前可选地统一启动源。省略参数时保留原快启字节。"""
     guard = struct.pack(
         "<5I",
         0xEE100FB0,  # mrc p15, 0, r0, c0, c0, 5  (读取 MPIDR，区分 CPU0 与从核)
         0xE3100003,  # tst r0, #3
-        0x0A000001,  # beq +1 -> 0x00024014 (仅 CPU0 进入绿灯/电源跳板)
+        0x0A000001,  # beq +1 -> 0x00024014 (CPU0 路径)
         0xE51FF004,  # ldr pc, [pc, #-4]    (从核直接跳回 0x00000100 原厂从核入口)
         0x00000100,
     )
     tramp = stock_boot[0x00103000 : 0x001031D8]
     assert rd32(tramp, 0x50) == 0x00000100, "原版 0x00103000 绿灯跳板校验失败！"
-    return guard + tramp
+    if force_boot_source is None:
+        return guard + tramp
+
+    # 移植 dengjunhao303-dotcom 的 PR #2。这里的快启 Loader 只在值为 1 时
+    # 才加载机身镜像，其他值会选择预加载路径，而快启包没有预加载完整镜像。
+    if force_boot_source != 1:
+        raise ValueError("X-H1 2.15 手柄快启只支持 --force-boot-source 1")
+    normalize = struct.pack(
+        "<4I",
+        enc_movw(3, BOOT_SOURCE_VA & 0xFFFF),
+        enc_movt(3, BOOT_SOURCE_VA >> 16),
+        0xE3A02001,  # mov r2, #1
+        0xE5832000,  # str r2, [r3]
+    )
+    return guard + normalize + tramp
 
 
 def build_stage_a_stub(va: int) -> bytes:
@@ -497,6 +512,7 @@ def build_fastboot_package(
     out_dir: Path,
     use_lz: bool = True,
     verbose: bool = False,
+    force_boot_source: int | None = None,
 ) -> dict:
     stock_boot_path = stock_sd / "ffboot.bin"
     ffsys_path = stock_sd / "ffsys.bin"
@@ -516,7 +532,14 @@ def build_fastboot_package(
     enable_lz = use_lz and (not any(target[STAGE_B_LZ_VA:STAGE_B_LIMIT_VA]))
     stage_b_va = STAGE_B_LZ_VA if enable_lz else STAGE_B_RAW_VA
 
-    boot0_blob = build_boot0_trampoline(stock_boot)
+    if force_boot_source is not None:
+        # 只为已核对的冷启动 Loader 启用手柄适配，完整 SD 镜像不走这里。
+        read_source = struct.pack("<4I", enc_movw(3, BOOT_SOURCE_VA & 0xFFFF),
+                                  enc_movt(3, BOOT_SOURCE_VA >> 16), 0xE5933000, 0xE3530001)
+        for addr in (0x59C, 0x5E8, 0x66C):
+            if pure[addr:addr+len(read_source)] != read_source:
+                raise ValueError(f"快启 Loader 启动源判定不匹配 @ {addr:#x}")
+    boot0_blob = build_boot0_trampoline(stock_boot, force_boot_source)
     stage_a_blob = build_stage_a_stub(STAGE_A_VA)
     stage_b_blob, b1_va, b2_va, b3_va = build_stage_b_stub(stage_b_va, enable_lz=enable_lz)
 
@@ -612,7 +635,7 @@ def build_fastboot_package(
 
     if verbose:
         for title, base_va, blob in (
-            ("Boot-0 guard", BOOT0_VA, boot0_blob[:20]),
+            ("Boot-0 CPU / source", BOOT0_VA, boot0_blob[:-472]),
             ("Stage-A", STAGE_A_VA, stage_a_blob),
             ("Stage-B", stage_b_va, stage_b_blob),
         ):
@@ -653,6 +676,8 @@ def main() -> None:
     parser.add_argument("--target-boot", type=Path, required=True, help="目标 51 MB 完整增强版 ffboot.bin")
     parser.add_argument("--out", type=Path, required=True, help="输出快启包目录")
     parser.add_argument("--no-lz", action="store_true", help="禁用 LZ77 压缩流，强制使用原样拷贝模式")
+    parser.add_argument("--force-boot-source", type=lambda v: int(v, 0), choices=(1,),
+                        help="VPB-XH1 增能手柄兼容快启，主核将启动源设为 1。省略时保留原快启行为")
     parser.add_argument("--verbose", action="store_true", help="打印各汇编桩反汇编明细")
     args = parser.parse_args()
 
@@ -663,8 +688,11 @@ def main() -> None:
         args.out.resolve(),
         use_lz=not args.no_lz,
         verbose=args.verbose,
+        force_boot_source=args.force_boot_source,
     )
     print(f"X-H1 2.15 Ultimate 快启包（{info['mode']}）构建并 5 段回环验证通过 -> {info['out_dir']}")
+    if args.force_boot_source is not None:
+        print("  VPB-XH1 增能手柄兼容快启已启用，主核启动源为 1")
     print(f"  ffboot.bin : {info['mini_size']:,} B ({info['mini_size'] // 1024} KiB, 尾址 {info['end_va']:#08x}, 距 0x40000 富余 {info['headroom_to_kernel']:,} B)")
     print(f"  ffboot SHA : {info['boot_sha256']}")
     print(f"  ffsys  SHA : {info['sys_sha256']}")

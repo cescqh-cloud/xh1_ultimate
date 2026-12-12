@@ -12,7 +12,7 @@ from unicorn.arm_const import (
     UC_ARM_REG_R2, UC_ARM_REG_R3,
 )
 
-from verify_extra_films import RAM, STACK, run
+from verify_extra_films import RAM, STACK, convert, run
 
 import patch_xh1_presets as presets_patch
 
@@ -141,17 +141,18 @@ def verify(image: bytes, *, presets: bool = False) -> None:
             assert loaded.read(0x264, slot) == 1, "开机替换了用户保存的胶片"
 
     if presets:
-        # Literal native backup IDs specify the seven intended recipes.
+        # Compare tone values in tenths via the image's BKUP -> DevPara table.
+        # Earlier builds used different backup IDs for the same half steps.
         expected = (
-            (b"DAILY PROVIA", 0, 13, 4, 4, 2),
-            (b"SOFT ASTIA", 3, 5, 13, 5, 2),
-            (b"STREET NC", 19, 13, 12, 4, 1),
-            (b"CAFE NN", 21, 13, 13, 5, 1),
-            (b"CITY CC", 13, 13, 4, 4, 1),
-            (b"SOFT PORTRA", 24, 4, 12, 5, 1),
-            (b"MONO ACROS", 14, 4, 3, 4, 1),
+            (b"DAILY PROVIA", 0, -5, 0, 4, 2),
+            (b"SOFT ASTIA", 3, -10, -5, 5, 2),
+            (b"STREET NC", 19, -5, 5, 4, 1),
+            (b"CAFE NN", 21, -5, -5, 5, 1),
+            (b"CITY CC", 13, -5, 0, 4, 1),
+            (b"SOFT PORTRA", 24, 0, 5, 5, 1),
+            (b"MONO ACROS", 14, 0, 10, 4, 1),
         )
-        for slot, (name, film, highlight, shadow, sharpness, grain) in enumerate(expected):
+        for slot, (name, film, high_tenths, shadow_tenths, sharpness, grain) in enumerate(expected):
             for length in (0, 5, 25, 40):
                 buffer = RAM + 0x100
                 probe.cpu.mem_write(buffer, b"\xAA" * 42)
@@ -161,7 +162,10 @@ def verify(image: bytes, *, presets: bool = False) -> None:
                 assert bytes(probe.cpu.mem_read(buffer, size + 1)) == name[:size].ljust(size + 1, b"\0")
                 assert bytes(probe.cpu.mem_read(buffer + size + 1, 41 - size)) == b"\xAA" * (41 - size)
             probe.call(0x00C12B68, slot, slot, 1)
-            for item, value in ((0x264, film), (0x284, highlight), (0x286, shadow),
+            highlight, shadow = probe.read(0x284, slot), probe.read(0x286, slot)
+            for item, saved, tenths in ((0x284, highlight, high_tenths), (0x286, shadow, shadow_tenths)):
+                assert convert(probe.cpu, item, saved, 1, 4) == (tenths & 0xFFFFFFFF), (slot, hex(item), saved)
+            for item, value in ((0x264, film),
                                 (0x282, sharpness), (0x2F, grain), (0x208, 6),
                                 (0x204, 0), (0x273, 1), (0x27D, 3), (0x280, 0),
                                 (0x33, 0), (0x39, 0)):

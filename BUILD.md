@@ -30,6 +30,36 @@ python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --targe
 
 把完整或快启输出目录中的两份启动文件一起复制到测试卡根目录。开机组合键和返回原厂的方法见 [SD 卡使用教程](README.md#从测试卡启动和返回原厂)。
 
+## 构建日光实验版
+
+`--natural-color` 读取 `xh1_natural_color_experimental.json`，在随源码提供的理光 27 档配置上追加 HN。默认构建与单独使用 `--ricoh` 都不添加 HN。与 27 档相同，开启开放主题时可导入 Link 的 22 档主题，HN 仍用内置肩屏封面。
+
+```sh
+python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_hn" --natural-color --experimental-classic-lcd --distinct-effect-help
+python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --target-boot "sd_hn/ffboot.bin" --out "sd_hn_fastboot" --force-boot-source 1
+```
+
+第二步启用 VPB-XH1 增能手柄兼容选项。同一快启包用于带手柄和裸机测试。适配移植自 [dengjunhao303-dotcom 的 PR #2](https://github.com/cescqh-cloud/xh1_ultimate/pull/2)，只影响 SD 快启的主核启动路径。2.15 快启加载器要求启动源为 1，因此此处仅接受 1，省略参数会保留原快启行为。完整镜像无需该参数。
+
+安装 Python 的 unicorn 后，可以对上文生成的 27 和 28 档完整镜像运行以下离线检查。脚本使用完整镜像的地址，不能直接把快启文件传给脚本。
+
+```sh
+python scripts/verify_awb_focus.py sd_ricoh/ffboot.bin
+python scripts/verify_awb_focus.py sd_hn/ffboot.bin
+python scripts/verify_extra_films.py --out sd_hn/ffboot.bin --config xh1_natural_color_experimental.json
+python scripts/verify_natural_color.py sd_ricoh/ffboot.bin sd_hn/ffboot.bin
+python scripts/verify_custom_presets.py sd_hn/ffboot.bin --presets
+```
+
+验证手柄兼容时，用同一份完整镜像再生成原快启对照。以下脚本直接检查两份快启文件，并模拟主核和从核的启动判断。
+
+```sh
+python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --target-boot "sd_hn/ffboot.bin" --out "sd_hn_control"
+python scripts/verify_fastboot_grip.py sd_hn_control/ffboot.bin sd_hn_fastboot/ffboot.bin
+```
+
+[日光实验版范围、对照测试与回退方法](docs/research/hn-daylight-test.md)
+
 ## v1.1.4 历史构建记录
 
 v1.1.4 固件包同时启用照片肩屏标识与逐档帮助。`--experimental-top-lcd-film`、`--distinct-effect-help` 均默认关闭；省略两个开关生成原 v1.1.3 对照，单独保留其中一个则只测试对应功能。肩屏仅覆盖 P/S/A/M，原厂副显示屏设置中需选择胶片模拟图标项。[定位、资源和验证](docs/research/top-lcd-film/README.md)

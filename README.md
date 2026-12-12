@@ -1,23 +1,48 @@
-# Fujifilm X-H1 (Ver. 2.15) Ultimate 增强固件
+# Fujifilm X-H1 Ultimate
 
-适用于 **Fujifilm X-H1（X-Processor Pro / 固件 2.15）**，通过 FujiMod 从 SD 卡启动。v1.1.5 修复了高光/阴影卡死和档位显示，Q 菜单恢复富士原厂字体零重叠 0.5 档，视频菜单放开全部 6 款新增胶片，并新增经真机实测通过的 **184 KiB 秒开机快启包**。
+适用于 **Fujifilm X-H1 原厂固件 2.15**。项目通过 FujiMod 从 SD 卡启动，提供胶片模拟、白平衡和复古肩屏等扩展功能。
 
 > [!IMPORTANT]
-> **本项目为非官方社区项目，仅供学习与技术研究，与富士官方无隶属关系，也未获其认可。** 使用前请阅读[免责声明](#免责声明)。
+> 本项目为非官方社区项目。请先备份照片和设置，使用独立测试卡。不要把启动文件放进机身固件升级流程。[使用说明与回退](#从测试卡启动和返回原厂) · [免责声明](#免责声明)
 
-[下载 v1.1.5 快启版（稳定推荐）](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.5/X-H1_2.15_Ultimate_v1.1.5_full.zip) · [v1.1.5 发布说明](docs/releases/v1.1.5.md) · [源码构建](BUILD.md)
+## v1.1.6-beta.2 · 28 款胶片模拟
 
-## 开发基底
+**2026 年 12 月 12 日发布的测试版。** 本版在理光 27 档的基础上加入 HASSELBLAD 日光实验档，更新了 WA / AA 半按白平衡处理，并为快启包加入 VPB-XH1 增能手柄适配。已通过离线检查，合并版的裸机和手柄启动仍待真机验证。
 
-同一套源码支持默认 22 档和 `--ricoh` 27 档，两套配置都可以使用复古肩屏和开放主题。27 档沿用社区编号，在 EB 的位置显示理光正片，并加入负片、鲜艳、复古、标准和黑白。默认 22 档继续使用 ETERNA Bleach Bypass。[构建指南](BUILD.md#构建理光-27-档) · [社区提交说明](docs/research/community-27-film-v116/README_改动说明.md)
+**升级前请留意 EB。** 两个 28 款启动包都保留原厂 ETERNA，但原来 EB（ETERNA Bleach Bypass）的位置已改为理光正片 PF。依赖 EB 的配方请继续使用 [beta.1 的 22 款版](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.1)。
 
-27 档的新增胶片使用重新绘制的矢量标识，拍摄叠层、档位栏和 Q 菜单各有原生尺寸。PF、NF、RV、RT、RS 和 BW 的肩屏使用独立纹理，并在底部显示实时快门、光圈和 ISO。
+| 下载 | 适用场景 |
+| --- | --- |
+| [快启包 · 188 KiB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_fastboot.zip) | 优先试用。裸机和带 VPB-XH1 的机身使用同一包。 |
+| [完整包 · 51.2 MB](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_full.zip) | 同一套 28 款配置，使用完整 SD 加载流程，便于对照快启问题。 |
+| [构建源码与资料](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.2/X-H1_2.15_Ultimate_v1.1.6-beta.2_Builder.zip) | 含脚本、参数、预览图、构建和验证说明。原厂固件需自行准备。 |
 
-开发基底的 WA/AA 在普通 P/S/A/M 静态成像请求中应用暖光补偿。原厂测量、单机校准与缓存照常执行，送往成像的增益副本再做一次 R/B 调整。离线回归覆盖新测量和缓存、日光、连续调用、切回 AUTO 及 C1–C7。真机 JPEG、实时取景和机内 RAW 冲图待验收。
+表中大小指解压后的 `ffboot.bin`。选择其中一个启动包，把**同一包**的 `ffboot.bin` 和 `ffsys.bin` 放到 FAT32、MBR 测试卡根目录。关机并断开 USB，向内按住后指令拨盘和机顶背光键，再拨至 ON。
 
-> **v1.1.6 测试版（Pre-release）**：新增 **Stage S3 复古胶卷数据背肩屏**（全 22 款 128×128 胶卷盒 + 底部三栏实时 **快门 / 光圈 / ISO**，并在 `设置 → 屏幕设置` 底部新增 **「复古胶卷肩屏：开 / 关」** 原生独立开关，兼容 192 KiB 秒开机快启）。[下载 v1.1.6 测试版快启包](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_fastboot.zip) · [完整版](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.6-beta.1/X-H1_2.15_Ultimate_v1.1.6-beta.1_full.zip) · [v1.1.6 测试版说明](docs/releases/v1.1.6-beta.1.md) · [复古肩屏研究](docs/research/top-lcd-classic/README.md)
+[发布说明](docs/releases/v1.1.6-beta.2.md) · [下载页及校验值](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.2) · [离线验证](docs/research/v1.1.6-beta.2/README.md) · [构建指南](BUILD.md#构建日光实验版) · [稳定版 v1.1.5](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.5)
 
-> **快启版说明**：已修复早期 228 KiB 包因 `Entry2` 尾址溢出导致的黑屏不开机问题，新版 **184 KiB LZ77 快启包**（`SHA-256: 57b327cd...`）已包含富士原厂字体 Q 菜单 0.5 档并经作者真机实测秒开机及全功能正常。如在个别机身或 SD 卡上仍遇到启动异常，可改用同版本的 51 MB 完整版，功能完全相同。
+### HASSELBLAD 与复古肩屏
+
+在 **图像质量设置 → 胶片模拟** 中，`HASSELBLAD` 排在 `RICOH B&W` 之后、`ACROS` 之前。主菜单、Q 菜单和拍摄页使用翼形 **H**，复古肩屏保留 **HN**。在 **设置 → 屏幕设置 → 复古胶卷肩屏** 中可切换回原厂布局。
+
+![翼形 H 在菜单和 Q 格的离线预览，以及 HN 复古肩屏](docs/research/v1.1.6-beta.2/wing-h.png)
+
+HN 为第三方日光参考的实验拟合。在一组室内对照中，相比 PROVIA，HN 的中间调更亮，红色偏玫红，黄色更鲜明，蓝色略偏紫。单组观察无法说明与哈苏相机的色彩匹配程度。[颜色来源、局限与对照方法](docs/research/hn-daylight-test.md)
+
+<details>
+<summary>展开查看 28 款肩屏封面</summary>
+
+![28 款肩屏底图与演示曝光参数](docs/research/v1.1.6-beta.2/classic-lcd-28.png)
+
+</details>
+
+### 版本与构建选项
+
+- **22 款**是 `build_sd.py` 的默认配置，保留 ETERNA Bleach Bypass（EB）。[beta.1 历史说明](docs/releases/v1.1.6-beta.1.md)
+- **27 款**通过 `--ricoh` 选择。理光正片 PF 使用 EB 的位置，另有负片 NF、鲜艳 RV、复古 RT、标准 RS 和黑白 BW。[社区贡献](docs/research/community-27-film-v116/README_改动说明.md)
+- **28 款**通过 `--natural-color` 选择。保留独立 REALA ACE，追加 HN。beta.2 发布包使用内置肩屏，未启用实验开放主题。
+- **白平衡**在普通 P/S/A/M 取景和静态成像中共用暖光补偿。WA 偏向中性白色，AA 保留环境暖色。原厂测量和校准继续生效，半按时仍可能发生重新测量。
+- **手柄快启**移植自 [PR #2](https://github.com/cescqh-cloud/xh1_ultimate/pull/2)。发布的快启包已启用 `--force-boot-source 1`。完整包无需这个参数。
 
 ### 实验构建：开放主题（`.xh1theme`）— 离线通过，真机待测，**不提供发布包**
 
@@ -43,9 +68,9 @@ python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_theme \
 > 开放主题目前**只有离线 Unicorn ARMv7 仿真证据**（22 档 1,336 项 / 20 档 1,328 项、7/7 突变拒绝、
 > 快启 5 段回环），**真机未测**。本节不提供任何下载链接；真机 PASS 之前不发布相关固件或 APK。
 
-快启版只让相机从 SD 卡读取 184 KiB，固件本体从机身内置 Flash 只读加载，再用四级内存热补丁写入增强功能，0 字节写入机身 Flash。自行构建：先用 `build_sd.py` 生成完整版，再执行 `python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_build/ffboot.bin --out sd_fastboot`。
+### 早期版本记录
 
-> 以下为 v1.1.4 及更早版本的说明。
+以下为 v1.1.4 及更早版本的说明。[当前测试版下载](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.2)
 
 v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M 显示 NC / EB / NN / RA / FC / P4。20 档仅启用前四款。C 档编号暂不显示。两个新构建开关默认关闭，关闭时与相同配置的 v1.1.3 逐字节一致；发布包已开启两项。[更新日志](CHANGELOG.md) · [本版研究与图片](docs/research/v1.1.4/README.md) · [v1.1.3 基础修复](docs/releases/v1.1.3.md)
 
@@ -67,13 +92,13 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 | 模块 | 核心功能 | 覆盖范围与细节 |
 | --- | --- | --- |
-| **Base：20 款独立胶片模拟** | 保留全部原厂 16 款，独立新增 **Classic Neg. (NC)**、**ETERNA Bleach Bypass (EB)**、**Nostalgic Neg. (NN)**、**REALA ACE (RA)** | Liveview / 直出 / 机内 RAW / 胶片包围全支持；20 个官方风 GVFF 矢量图标 + 简体中文标题与简介 + 官方 EXIF `0x1401` (`0x800..0xB00`) |
-| **22 款胶片实验配置** | 独立新增 **FORTE CHROME (FC)** 和 **PORTRA 400 (P4)** | 照片 Q 菜单与三组胶片包围各有 22 项。110 对 RAW/JPEG 的风格观察见研究文档；尚未完成标准灰阶标定及官方色彩匹配验证 |
+| **beta.2 的 28 款胶片** | 16 款原厂、NC、NN、RA、FC、P4、6 款理光和 HN | 照片 Q 菜单和三组胶片包围列表各 28 项，复古肩屏支持全部 28 款 |
+| **22 款基础配置** | 16 款原厂、NC、EB、NN、RA、FC、P4 | 仍可单独构建，详见 [BUILD.md](BUILD.md) |
 | **v1.1.4 肩屏标识** | P/S/A/M 的 NC / EB / NN / RA / FC / P4 固定标识 | 复用 32×26 原图标位；原厂 16 款、录像及未知回退保留；构建开关默认关闭 |
 | **C1–C7 内置默认配方** | PROVIA / ASTIA / NC / NN / Classic Chrome / P4 / ACROS | 在对应 C 组中选择「重设所有」载入；后续修改可保存并跨重启保留。WB R/B 微调沿用机身共享设置 |
 | **Stage C：色彩效果 × 彩色铬蓝** | **Color Chrome Effect（色彩效果：关 / 弱 / 强）** × **Color Chrome FX Blue（彩色铬蓝：关 / 弱 / 强）** | 取景与直出应用矩阵和曲线增量。黑白与 ACROS 跳过两种效果，CLASSIC CHROME 与 PRO Neg. Hi 跳过彩色铬蓝。两项接入图像质量菜单和 C1–C7；v1.1.4 可启用逐档帮助。预设读写有离线覆盖，当前效果的冷启动恢复仍有独立缺口 |
 | **Stage A：0.5 档高光 / 阴影** | `-2 ~ +4` 共 **13 档**（新增 `+3.5 / +2.5 / +1.5 / +0.5 / -0.5 / -1.5`） | v1.1.5 起图像质量主菜单、C1–C7 与 Q 菜单均使用完整 13 档半档（Q 菜单采用富士原生矢量字体右对齐零重叠图标）。半档插值参与取景、直出和机内 RAW 冲图，写入 EXIF `0x1040/0x1041`，并与视频档位隔离 |
-| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 开发基底在普通静态成像请求应用暖光补偿。WA 降 R、升 B，AA 升 R、降 B，G 保持原厂值，日光输入直通。保留原厂 MODE=0 和 C1–C7 保存值 |
+| **Stage B：双优先自动白平衡实验** | **自动 (白色优先 WA)** 与 **自动 (氛围优先 AA)** 菜单、图标和保存值 | 开发基底在普通拍摄取景和静态成像请求应用暖光补偿。WA 降 R、升 B，AA 升 R、降 B，G 保持原厂值，日光输入直通。保留原厂 MODE=0 和 C1–C7 保存值 |
 | **全参数 JSON 微调** | 自定义胶片色调、彩色铬蓝力度、WA/AA 暖光拐点与强度暴露在 JSON 配置 | 改完 JSON 后一条命令重编，可调整直出配方 |
 
 ### 新增矢量图标预览（离线 GVFF 渲染）
@@ -82,7 +107,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 ## 胶片滤镜的原理
 
-22 档包含原厂 16 款和独立新增的 6 款。选中新增胶片后，固件按模式编号读取对应的矩阵和曲线，交给 X-H1 原有的成像管线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射与转换](patch_xh1_film_suite.py) · [参数接入](patch_xh1_ultimate.py)
+在 beta.2 的 28 款配置中，12 款扩展胶片各有独立编号。相机按所选模式读取矩阵和曲线，用于实时取景、直出 JPEG 和机内 RAW 冲图。[模式映射与转换](patch_xh1_ultimate.py) · [理光配置](xh1_ultimate_27_ricoh.json) · [HN 参数](xh1_natural_color_experimental.json)
 
 - **3×3 色彩矩阵（`matrix_q10`）** 用 9 个系数重新混合红、绿、蓝通道，改变色相和饱和度。系数采用 Q10 定点格式，`1024` 代表 `1.0`。
 - **RGB 三通道曲线（`curves_rgb`）** 为每个通道保存 28 个控制点，可分别调整暗部、中间调和高光的反差与色彩倾向。
@@ -93,7 +118,7 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 横轴为控制点序号，纵轴为固件 14 位存储值；图示为配置可视化，不能作为实测相机响应。[PNG 预览](docs/research/v1.1.3/curve_control_points.png) · [SVG 矢量图](docs/research/v1.1.3/curve_control_points.svg) · [研究说明](docs/research/v1.1.3/README.md#照片与曲线)
 
-### 六款新增胶片的参数来源
+### 22 款基础配置中六款扩展胶片的参数来源
 
 - **Classic Neg.** 采用 GFX 50S 4.52 固件中的三条原厂 `SUPERIA` 曲线，搭配项目为 X-H1 配置的色彩矩阵。[曲线提取](patch_xh1_film_suite.py#L394)
 - **ETERNA Bleach Bypass、Nostalgic Neg.、REALA ACE** 以 X-H1 原有胶片曲线为基础，混合曲线并调整各通道的阶调，同时为每款配置独立矩阵，近似目标风格。[基线调色](patch_xh1_film_suite.py#L163)
@@ -108,7 +133,8 @@ v1.1.4 复用肩屏原有的胶片模拟图标位和刷新队列，在 P/S/A/M �
 
 ```text
 xh1_ultimate/
-├── build_fastboot.py            # v1.1.5 228 KiB 秒开机快启包构建与回环校验
+├── build_sd.py                  # 构建 22、27 或 28 款完整 SD 启动包
+├── build_fastboot.py            # 快启包构建、可选手柄适配与回环校验
 ├── patch_xh1_ultimate.py        # 终极全能构建脚本（Base 20胶片 + Stage C + Stage A + Stage B）
 ├── patch_xh1_film_suite.py      # 独立 20 胶片基线与 OpenVG GVFF / ARMv7 公共库
 ├── patch_xh1_standby.py         # 独立熄屏计时、状态迁移与唤醒
@@ -118,7 +144,9 @@ xh1_ultimate/
 ├── patch_xh1_open_theme.py      # Stage S3T 构建时开放主题资源导入（实验，真机待测）
 ├── extract_film_profiles.py     # 富士官方固件胶片曲线/矩阵提取辅助脚本
 ├── xh1_ultimate_config.json     # 全参数可微调默认配置（胶片 / 色彩效果与铬蓝 / WA 与 AA）
-├── xh1_ultimate_22_experimental.json  # 含 FORTE CHROME 与 PORTRA 400 的实验配置
+├── xh1_ultimate_22_experimental.json  # 22 款默认配置
+├── xh1_ultimate_27_ricoh.json    # 27 款理光配置
+├── xh1_natural_color_experimental.json # 在 27 款基础上追加 HN
 ├── tools/
 │   ├── fw_tools.py              # 轻量 ARMv7 反汇编辅助工具
 │   ├── open_theme_format.py     # .xh1theme v1 格式权威实现（解析 / 校验 / 确定性写出）
@@ -126,7 +154,10 @@ xh1_ultimate/
 │   └── test_open_theme_format.py # 格式单测
 ├── examples/open_theme/         # golden vector：demo.theme.json / demo.xh1theme / 预览 / SHA256SUMS
 ├── scripts/
-│   ├── verify_extra_films.py    # 离线执行新胶片的 ARM 逻辑
+│   ├── verify_extra_films.py    # 菜单、拍摄、RAW 和 EXIF
+│   ├── verify_natural_color.py  # HN 图标、中文说明、编号与既有档位
+│   ├── verify_fastboot_grip.py  # VPB-XH1 快启与原快启对照
+│   ├── verify_awb_focus.py      # 取景和静态输出的白平衡检查
 │   ├── verify_boot_settings.py  # seg1 未加载时的设置读写
 │   ├── verify_custom_presets.py # C1-C7 重置、保存、载入与版本迁移
 │   ├── verify_awb_pipeline.py   # 原生读写链与受控 AWB / EXIF 执行
@@ -148,7 +179,8 @@ xh1_ultimate/
 │   ├── research/top-lcd-classic/ # 复古胶卷肩屏 + 开放主题研究、格式规范与真机清单
 │   ├── research/sd-boot/       # 富士快启案例与当前卡的读取证据
 │   ├── research/v1.1.3/        # 基础研究与沿用的曲线控制点图
-│   ├── releases/v1.1.4.md       # 本版发布说明
+│   ├── releases/v1.1.6-beta.2.md # 发布、下载与回退说明
+│   ├── research/v1.1.6-beta.2/ # 预览与验证记录
 │   └── spektrafilm/             # PORTRA 400 衍生参数的许可及变更
 ├── CHANGELOG.md                 # 简洁更新日志
 └── JOURNEY.md                   # 完整逆向、排雷与开发心路历程
@@ -160,9 +192,9 @@ xh1_ultimate/
 
 ### 方式一　直接使用发布包
 
-1. 下载并解压 v1.1.4，取出 `ffsys.bin` 和 `ffboot.bin`。包内 `SHA256SUMS.txt` 用于核对启动文件。[下载固件](https://github.com/cescqh-cloud/xh1_ultimate/releases/download/v1.1.4/X-H1_2.15_Ultimate_v1.1.4.zip)
+1. 从 [beta.2 发布页](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.6-beta.2) 选择 `_fastboot.zip` 或 `_full.zip`，解压得到 `ffsys.bin` 和 `ffboot.bin`。包内 `SHA256SUMS.txt` 用于核对这两份文件。
 2. 准备一张 **FAT32、MBR** 的测试 SD 卡。若需格式化，先备份卡里的照片和其他文件。已有能用 FujiMod 启动的测试卡可直接复用。
-3. 把两份 `.bin` 文件一起复制到 SD 卡最外层，再按下面的机身步骤开机。若只收到单独的 `ffboot.bin`，先按方式二的第 2 步生成同机型 2.15 的 `ffsys.bin`。
+3. 备份卡上的旧启动文件，将同包的两份 `.bin` 文件复制到卡根目录，再按下面的机身步骤开机。
 
 ### 方式二　自己生成
 
@@ -172,24 +204,25 @@ xh1_ultimate/
 4. 执行下方命令。如果输入文件保存在其他位置，将参数换成对应路径。`sd_build` 是新建的输出目录。
 
 ```sh
-python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build" --experimental-top-lcd-film --distinct-effect-help
+python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build" --natural-color --experimental-classic-lcd --distinct-effect-help
+python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --target-boot "sd_build/ffboot.bin" --out "sd_fastboot" --force-boot-source 1
 ```
 
-把 `sd_build` 中的 `ffsys.bin` 和 `ffboot.bin` 一起复制到 FAT32 测试卡最外层。原版文件的校验值和详细构建参数见 [构建指南](BUILD.md)。
+`sd_build` 为完整包，`sd_fastboot` 为手柄兼容快启包。第二步需要本地的 X-H1 2.15 官方固件。只使用同一目录中的一对启动文件。[其他构建选项](BUILD.md)
 
-省略两个新开关可构建原有 v1.1.3 对照镜像；只传其中一个可单独测试对应功能。命令拒绝覆盖已有输出目录。
 
 ### 从测试卡启动和返回原厂
 
 1. 相机关机，拔掉 USB 连接线，插入测试 SD 卡。卡根目录应能直接看到 `ffsys.bin` 和 `ffboot.bin`。
 2. **按住后指令拨盘和机顶副 LCD 显示屏背光按钮，同时将电源开关拨到 ON**。后指令拨盘需要往里按下。[FujiMod 的 X-H1 启动按键](https://github.com/justjake/fujimod/blob/f10731754c03ee7ddfe2aa751c7b8d1907c86b92/catalog/bodies/xh1/controls.json)
-3. 进入照片取景后，打开 **MENU/OK → 图像质量设置 → 胶片模拟**。看到 REALA ACE、FORTE CHROME 和 PORTRA 400，即可确认已从测试卡启动。
-4. 要回到机身原厂固件，正常关机后取出测试卡，再正常开机。完整关机后若要再次使用增强版，重新按第 2 步从卡启动。
+3. 进入照片取景后，打开 **MENU/OK → 图像质量设置 → 胶片模拟**。确认 `RICOH B&W` 后面有翼形 H 和 `HASSELBLAD`。
+4. 换回旧版本前，先将当前胶片和包围拍摄所用胶片切到原厂支持的选项。若 C1–C7 保存了旧版不认识的胶片，也请先更换对应档位。等写卡结束，正常关机后取出测试卡，再常规开机返回原厂。机身可能保留拍摄设置。
+
 
 ### 机内功能位置
 
 - **胶片模拟**可从照片 Q 菜单或图像质量菜单选择。旧 RA 保存的 BKUP 值为 22，可直接由新转换表显示为独立 RA 项；不需要改写设置读取入口。
-- **半档高光、阴影**在图像质量菜单和 C1–C7 中调整。打开 Q 时，已选半档显示为靠近零的整数图标，实际拍摄继续使用半档。用 Q 拨轮改档会选中整数档。高光或阴影不可选时，检查「D范围优先级」是否为「关」。[X-H1 图像质量菜单](https://fujifilm-dsc.com/zhs/manual/x-h1/menu_shooting/image_quality_setting/index.html)
+- **半档高光、阴影**在 beta.2 的图像质量菜单、C1–C7 和照片 Q 菜单中均为 13 档，可按 0.5 档调整。若选项不可用，检查「D 范围优先级」是否为「关」。[X-H1 图像质量菜单](https://fujifilm-dsc.com/zhs/manual/x-h1/menu_shooting/image_quality_setting/index.html)
 - **30 秒熄屏待机**用于普通照片模式。可将「电源管理 → 自动关机」设为「关」测试待机，熄屏后半按快门唤醒。[X-H1 电源管理](https://fujifilm-dsc.com/en/manual/x-h1/menu_setup/power_management/index.html)
 - **彩色铬蓝**对 CLASSIC CHROME（CC）和 PRO Neg. Hi（NH）的强、弱档均按关闭处理。
 
@@ -246,6 +279,8 @@ python patch_xh1_ultimate.py path/to/orig_ffboot.bin \
 实验版编辑 [xh1_ultimate_22_experimental.json](xh1_ultimate_22_experimental.json) 的 `extra_films.FC` 和 `extra_films.P4`，修改后用对应构建命令重编。
 
 ### 运行离线验收
+
+beta.2 的 28 款镜像和手柄快启检查见 [验证记录](docs/research/v1.1.6-beta.2/README.md)。下面的命令用于上文单独构建的 22 款主菜单半档配置。
 
 ```bash
 python -m pip install unicorn

@@ -482,7 +482,7 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, w, h, 0, ptr)
 
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
-    mode_to_slot = bytearray([0xFF] * (32 if film_count == 27 else 25))
+    mode_to_slot = bytearray([0xFF] * (32 if film_count >= 27 else 25))
     ptr_table_size = len(specs) * 4
     compressed_blob = bytearray(ptr_table_size)
     vintage_meta = {}
@@ -720,7 +720,8 @@ def build_s2_dispatch_hook(
 
     # 3. 实时胶片 MODE 查表映射至 slot_idx (0..N-1)，未知/越界/20档屏蔽项均为 0xFF
     emit(0xE5D3C06F)                      # ldrb ip, [r3, #0x6F]   ; live MODE
-    emit(arm.enc_cmp_imm8(12, 29 if film_count == 27 else 24))
+    max_mode = max(24, max(s[1] for s in active_vintage_specs(film_count)))
+    emit(arm.enc_cmp_imm8(12, max_mode))
     branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
     load_u32(3, mode_map_va)
     emit(0xE7D3C00C)                      # ldrb ip, [r3, ip]      ; slot_idx
