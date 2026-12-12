@@ -689,6 +689,26 @@ def _winged_h_paths(width: int, height: int, bottom: int):
             _map_letter_with_winding([mark], canvas, -1.0))
 
 
+def build_cutout_h(templates: list[dict]) -> list[dict]:
+    """A single ink path with an oppositely wound H hole, using native paint IDs."""
+    result = []
+    for icon in templates:
+        g = parse_gvff(icon["payload"])
+        kind = icon["kind"]
+        w = 60 if kind == "VALS" else icon["w"]
+        h = icon["h"]
+        frame, mark = _winged_h_paths(w, h, 0 if kind in ("OL", "MAIN") else -h)
+        cmds, xy = mark[0]
+        points = list(zip(xy[::2], xy[1::2]))
+        cut = _map_letter_with_winding([points], (0, 1, 0, 1), 1.0)
+        path = g["paths"][4 if kind in ("OL", "MAIN") else 1]
+        struct.pack_into("<I", path["hdr"], 0x18, 0x1900)
+        path["cmds"], path["coords"] = join_subpaths(frame + cut)
+        g["paths"] = [path]
+        result.append({**icon, "payload": encode_gvff(g)})
+    return result
+
+
 def build_compact_film_gvff_set(templates: list[dict], letters: tuple[str, str]) -> list[dict]:
     """为拍摄叠层、信息页、主菜单、Q 菜单和档位栏分别绘制胶片标识。"""
     badge = [[(0.04, 0.18), (0.11, 0.10), (0.89, 0.10), (0.96, 0.18),
@@ -983,12 +1003,28 @@ def build_matrix_hook_multi_stub(va: int) -> bytes:
     return struct.pack(f"<{len(insns)}I", *insns)
 
 
-def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+def build_multi_switch_trampolines(start_va: int, film_count: int = 4, *, compact: bool = False) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """生成模式选择、调校、MakerNote 和 RAW 冲图的扩展分支。"""
     insns: list[int] = []
     patches: list[tuple[int, int, int, str]] = []
     cur = lambda: start_va + len(insns) * 4
     emit = insns.append
+
+    def check_index(*, restore: int = 0) -> None:
+        # R2 is MODE-19 (or RAW-17). Only indices 0..5 and 10..11 are live.
+        # Return LS for valid indices. The caller branches immediately on flags.
+        if not compact:
+            emit(enc_cmp_imm8(2, film_count - 1))
+            return
+        if film_count != 8:
+            raise ValueError("24-film dispatch needs eight extra profiles")
+        emit(enc_cmp_imm8(2, 6))
+        if restore:
+            emit(enc_b(cur(), cur() + 16, cond=3))  # blo: 0..5 already valid
+        emit(enc_sub_imm8(2, 2, 10, cond=2))       # subhs, retains flags
+        emit(enc_cmp_imm8(2, 1, cond=2))           # cmphs
+        if restore:
+            emit(enc_add_imm8(2, 2, restore, cond=9))
 
     delta_off = CTX_CUSTOM_SLOT_OFF - CTX_PRESET_OFF  # 0x91 - 0x52 = 0x3F
 
@@ -1005,7 +1041,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 1. mode_jump 默认分支 (0x01761798): 原 b 0x1761844 (0xEA000029), r1 = MODE - 1 (18..21 -> slot 1..4)
     t_va = cur()
     emit(enc_sub_imm8(2, 1, 18))                       # sub  r2, r1, #18
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index(restore=6)  # dense BW/HN parameters at slots 7/8
     emit(enc_b(cur(), 0x01761844, cond=0x8))           # bhi  0x1761844 (原 default)
     emit(enc_add_imm8(2, 2, 1))                        # add  r2, r2, #1 (slot 1..4)
     emit(0xE5C02000 | delta_off)                       # strb r2, [r0, #0x3f] (ctx[+0x91] = slot)
@@ -1016,7 +1052,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 2. Switch A 调校块 (0x01869B74): r3 in 19..22 -> 走 ETERNA 0x1869BC4 (0xF002)
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 19))                       # sub  r2, r3, #19
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x01869BC4, cond=0x9))           # bls  0x1869bc4
     emit(enc_b(cur(), 0x01869C04, cond=0xE))           # b    0x1869c04
     patches.append((0x01869B74, 0xEA000022, t_va, "Switch A cal MODE 19..22 -> 0xF002"))
@@ -1024,7 +1060,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 3. Switch B 调校块 (0x01869C1C): r3 in 19..22 -> 走 ETERNA 0x1869CCC (0xF00C)
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 19))                       # sub  r2, r3, #19
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x01869CCC, cond=0x9))           # bls  0x1869ccc
     emit(enc_b(cur(), 0x01869D0C, cond=0xE))           # b    0x1869d0c
     patches.append((0x01869C1C, 0xEA00003A, t_va, "Switch B cal MODE 19..22 -> 0xF00C"))
@@ -1032,7 +1068,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 4. Switch C EXIF 黑白/色彩标记 (0x018B82E4): r3 = MODE-1 in 18..21 -> 走 0x18B8380
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 18))                       # sub  r2, r3, #18
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x018B8380, cond=0x9))           # bls  0x18b8380
     emit(enc_b(cur(), 0x018B8330, cond=0xE))           # b    0x18b8330
     patches.append((0x018B82E4, 0xEA000011, t_va, "Switch C EXIF color MODE 19..22"))
@@ -1040,7 +1076,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 5. Switch D EXIF 饱和度/动态 (0x018B91C4): r3 in 19..22 -> 走 ETERNA 0x18B921C
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 19))                       # sub  r2, r3, #19
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x018B921C, cond=0x9))           # bls  0x18b921c
     emit(enc_b(cur(), 0x018B935C, cond=0xE))           # b    0x18b935c
     patches.append((0x018B91C4, 0xEA000064, t_va, "Switch D EXIF tone MODE 19..22"))
@@ -1048,7 +1084,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 6. Switch E EXIF MakerNote FilmMode (0x018B9894): r3 = MODE-1 in 18..21 -> 0x800, 0x900, 0xA00, 0xB00!
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 18))                       # sub  r2, r3, #18 (0=NC, 1=EB, 2=NN, 3=RA)
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index(restore=10)  # preserve 0xf700 and 0xf800
     emit(enc_b(cur(), 0x018B98E0, cond=0x8))           # bhi  0x18b98e0 (原 default)
     if film_count > 4:
         emit(enc_cmp_imm8(2, 3))
@@ -1065,7 +1101,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 7. Switch F reccfSetDevelopParaFilmSimulation (0x018D30CC): r3 in 19..22 -> [r4,#0x21d] = r3 - 2 (17..20)
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 19))                       # sub  r2, r3, #19
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x018D31DC, cond=0x8))           # bhi  0x18d31dc
     emit(enc_sub_imm8(3, 3, 2))                        # sub  r3, r3, #2 (17..20)
     emit(0xE584321D)                                   # str  r3, [r4, #0x21d]
@@ -1075,7 +1111,7 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4) -> tuple[
     # 8. reccfGetDevelopParaFsim (0x018D39F4): r3 = Dev-1 in 16..19 -> [r4,#5] = r3 + 3 (19..22)
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 16))                       # sub  r2, r3, #16
-    emit(enc_cmp_imm8(2, film_count - 1))
+    check_index()
     emit(enc_b(cur(), 0x018D3AF8, cond=0x8))           # bhi  0x18d3af8
     emit(enc_add_imm8(3, 3, 3))                        # add  r3, r3, #3 (19..22)
     emit(0xE5C43005)                                   # strb r3, [r4, #0x5]

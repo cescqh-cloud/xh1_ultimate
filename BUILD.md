@@ -6,44 +6,34 @@
 2. 把 GFX 50S 4.52 的 `GXUP0001.DAT` 放在 `build_sd.py` 旁。脚本会从这份固件提取 Classic Neg. 曲线和图标模板。[GFX 50S 4.52 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/gfx-50s/)
 3. 执行下方命令。可以把输入参数换成实际路径，并为 `--out` 指定一个尚未存在的目录。
 
-```sh
-python build_sd.py --stock-sd "stock_sd" --gfx-dat "GXUP0001.DAT" --out "sd_build" --experimental-top-lcd-film --distinct-effect-help
-```
+## 构建 24 款正式版
 
-默认构建应用 22 档配置、主菜单与 Q 菜单半档、30 秒熄屏待机和七组 C1–C7 默认配方。两份启动文件与 `SHA256SUMS.txt` 写入输出目录。胶片参数和七组配方在 `xh1_ultimate_22_experimental.json` 中修改。仅在主菜单和 C1–C7 使用半档时，加上 `--tone-main-menu-only`。
+`--compact-24` 自动开启影像增强。以下命令生成与 v1.1.6 相同配置的完整包和手柄兼容快启包。原厂输入准备好后，在仓库根目录执行。
 
-## 构建 29 款发布包
 
-`v1.1.6-beta.3` 当前下载使用 `--all-films --imaging-test`。影像增强需要 29 款配置和拍摄待机。下面的 `--ricoh` 和 `--natural-color` 留作历史版本复现。`xh1_ultimate_29.json` 组合已有参数，EB 从 22 款配置读取，理光正片从 27 款配置的 `films.EB` 读取并独立保存为 PF。HN 沿用日光实验参数。主菜单与胶片包围共用相同的名称文案，保留独立的 RAW 文案和图标。
+
+按 BUILD.md 的开头准备原厂输入。24 款专用参数为 `--compact-24`，自动开启影像增强。以下路径为示例，输出目录须尚未存在。使用 Python 3.10 或更新版本，仿真测试需安装 unicorn 并启用断言。
 
 ```sh
-python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29 --all-films --imaging-test --experimental-classic-lcd --distinct-effect-help
-python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_29/ffboot.bin --out sd_29_fastboot --force-boot-source 1
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd24 --compact-24 --experimental-classic-lcd --distinct-effect-help
+python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd24/ffboot.bin --out fast24 --force-boot-source 1
+python scripts/verify_lcd_decimal.py sd24/ffboot.bin fast24/ffboot.bin FWUP0015.DAT
+python scripts/verify_extra_films.py --out sd24/ffboot.bin --config xh1_ultimate_24.json
+python scripts/verify_imaging29.py sd24/ffboot.bin
 ```
 
-快启包适配 VPB-XH1 和裸机，解压后的 `ffboot.bin` 为 196,608 字节。完整镜像为 51,232,768 字节。[启动文件校验值](docs/releases/v1.1.6-beta.3.md#启动文件-sha-256) · [验证记录](IMAGING_TEST.md)
-
-安装 Python 的 `unicorn` 后可用以下命令复核。额外构建的 `sd_29_control` 用于比较手柄适配前后的快启，`sd_29_plain` 用于对照复古肩屏。
+如需逐项对比旧版，在同一份源码上构建两个对照镜像。
 
 ```sh
-python scripts/verify_imaging29.py sd_29/ffboot.bin
-python scripts/verify_eb_pf.py sd_29/ffboot.bin
-python scripts/verify_extra_films.py --out sd_29/ffboot.bin --config xh1_ultimate_29.json
-python scripts/verify_awb_focus.py sd_29/ffboot.bin
-python scripts/verify_custom_presets.py sd_29/ffboot.bin --presets
-python scripts/verify_ultimate_all.py --orig stock_sd/ffboot.bin --out sd_29/ffboot.bin --gfx-dat GXUP0001.DAT --config xh1_ultimate_29.json --standby-seconds 30 --imaging-test --experimental-classic-lcd --distinct-effect-help
-python build_fastboot.py --stock-sd stock_sd --fwup-dat FWUP0015.DAT --target-boot sd_29/ffboot.bin --out sd_29_control
-python scripts/verify_fastboot_grip.py sd_29_control/ffboot.bin sd_29_fastboot/ffboot.bin
-python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29_plain --all-films --imaging-test --distinct-effect-help
-python scripts/verify_top_lcd_classic.py --stock stock_sd/ffboot.bin --baseline sd_29_plain/ffboot.bin --image sd_29/ffboot.bin --film-count 29
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd29 --all-films --imaging-test --experimental-classic-lcd --distinct-effect-help
+python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd22 --experimental-classic-lcd --distinct-effect-help
+python scripts/verify_compact24.py sd24/ffboot.bin sd29/ffboot.bin sd22/ffboot.bin
 ```
 
-生成 29 款 Beta 2 对照时仅移除 `--imaging-test`。两版使用相同的 `xh1_ultimate_29.json`。不要用 28 款镜像或快启文件进行下面的比较。请启用 Python 断言。
 
-```sh
-python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd_29_beta2 --all-films --experimental-classic-lcd --distinct-effect-help
-python scripts/verify_imaging29.py sd_29/ffboot.bin --baseline sd_29_beta2/ffboot.bin --json comparison.json
-```
+[构建验证和边界](IMAGING_TEST.md) · [校验值](docs/releases/v1.1.6.md)
+
+不带胶片配置开关时默认构建 22 款基础版。保留其余配置用于研究和历史复现。
 
 ## 构建理光 27 档
 

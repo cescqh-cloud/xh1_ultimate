@@ -482,7 +482,7 @@ def build_s2_vintage_bundle(
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, w, h, 0, ptr)
 
     # 2. 构建 Entry2 压缩包（ptr_table[N] + N 段独立 LZ77 压缩流）与 MODE->slot 查表
-    mode_to_slot = bytearray([0xFF] * (32 if film_count >= 27 else 25))
+    mode_to_slot = bytearray([0xFF] * (32 if film_count >= 24 else 25))
     ptr_table_size = len(specs) * 4
     compressed_blob = bytearray(ptr_table_size)
     vintage_meta = {}

@@ -88,6 +88,7 @@ BASE_EXTRA_FILM_KEYS = ("FC", "P4")
 EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
 NATURAL_FILM_KEYS = (*EXPERIMENTAL_FILM_KEYS, "HN")
 ALL_FILM_KEYS = (*NATURAL_FILM_KEYS, "PF")
+COMPACT_KEYS = ("FC", "P4", "BW", "HN")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -1456,7 +1457,7 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int, imaging_test: bool = 
     emit(0xE1A03402)                                         # mov r3, r2, lsl #8
     emit(0xE053300C)                                         # subs r3, r3, ip
     if imaging_test:
-        # Keep the beta.2 curve at G=302. Dividing only after a 64-bit
+        # Keep the original curve at G=302. Dividing only after a 64-bit
         # product preserves small warm signals. The shifted numerator
         # is < 2**26, positive and safe for the XPP native SDIV.
         emit(0xD3A03000)                                     # movle r3,#0 (daylight latch is valid)
@@ -1568,11 +1569,34 @@ def build_stage_b_awb_stubs(start_va: int, params_va: int, imaging_test: bool = 
 # 7. 主构建流程
 # ---------------------------------------------------------------------------
 def load_ultimate_config(path: Path) -> dict:
-    """只从项目内固定的配置组合 28 / 29 款，旧构建的编号和参数保持不变。"""
+    """只从项目内固定的配置组合 24 / 28 / 29 款，旧构建的编号和参数保持不变。"""
     data = json.loads(path.read_text(encoding="utf-8"))
     if "extends" not in data:
         return data
     root = Path(__file__).resolve().parent
+    if (data.get("extends") == "xh1_ultimate_29.json"
+            and data.get("keep_extra") == list(COMPACT_KEYS)
+            and not data.keys() - {"extends", "keep_extra", "shadow_delta_14bit"}):
+        profile = load_ultimate_config(root / "xh1_ultimate_29.json")
+        profile["extra_films"] = {k: profile["extra_films"][k] for k in COMPACT_KEYS}
+        # Same increment for all channels at each original knot, preserving
+        # neutral BW and the existing EB channel differences. No x resampling.
+        if "shadow_delta_14bit" in data:
+            shifts = data["shadow_delta_14bit"]
+            if not isinstance(shifts, dict) or set(shifts) != {"BW", "EB"}:
+                raise ValueError("Expected both BW and EB shadow adjustments")
+            for key, film in (("BW", profile["extra_films"]["BW"]), ("EB", profile["films"]["EB"])):
+                delta = shifts[key]
+                if (not isinstance(delta, list) or len(delta) != 28
+                        or any(type(v) is not int or not 0 <= v <= 256 for v in delta)
+                        or delta[0] or any(delta[13:])):
+                    raise ValueError(f"{key} invalid shadow offsets")
+                for channel in film["curves_rgb"]:
+                    adjusted = [v + inc for v, inc in zip(channel, delta, strict=True)]
+                    if adjusted != sorted(adjusted) or adjusted[-1] > 16383:
+                        raise ValueError(f"{key} non-monotone or clipped curve")
+                    channel[:] = adjusted
+        return profile
     restore_eb = data == {"extends": "xh1_natural_color_experimental.json",
                           "restore_eb_from": "xh1_ultimate_22_experimental.json"}
     if restore_eb:
@@ -1601,7 +1625,7 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         return []
     extras = config["extra_films"]
     if not isinstance(extras, dict) or extras.keys() not in (
-        set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS), set(ALL_FILM_KEYS),
+        set(COMPACT_KEYS), set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS), set(ALL_FILM_KEYS),
     ):
         raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW，可依次追加 HN、PF")
     table = {
@@ -1635,7 +1659,11 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
                    letters=("P", "F")),
     }
     films = []
-    for key in ALL_FILM_KEYS[:len(extras)]:
+    if extras.keys() == set(COMPACT_KEYS):
+        # Keep external IDs (BW 29, HN 30), densely pack the runtime tables.
+        table["BW"].update(slot=7, after=2)
+        table["HN"].update(slot=8)
+    for key in (k for k in ALL_FILM_KEYS if k in extras):
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
@@ -1753,17 +1781,18 @@ def patch_ffboot_ultimate(
         extra_films = experimental_film_specs(ov, use_chinese)
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
+    compact = tuple(f["key"] for f in extra_films) == COMPACT_KEYS
     mono_slot = None
     if imaging_test:
         if hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
             raise ValueError("影像测试只接受原版 X-H1 2.15")
-        if len(films) != 13 or [f["key"] for f in films[-3:]] != ["BW","HN","PF"] or not standby_seconds:
-            raise ValueError("影像测试需要 EB 和 PF 分离的 29 款配置和拍摄待机")
+        if not standby_seconds or not (compact or len(films) == 13 and [f["key"] for f in films[-3:]] == ["BW", "HN", "PF"]):
+            raise ValueError("影像测试需要 24 或 29 款配置和拍摄待机")
         if any(buf[0x01D027A0:0x01D03000]) or WB_SNAPSHOT % 4:
             raise ValueError("SEG1 运行时数据区不匹配")
         bw = next(f for f in films if f["key"] == "BW")
         mono_slot = bw["slot"]
-        if (mono_slot != 11 or bw["matrix_q10"] != bw["matrix_q10"][:3]*3
+        if (mono_slot != (7 if compact else 11) or bw["matrix_q10"] != bw["matrix_q10"][:3]*3
                 or bw["curves_rgb"] != bw["curves_rgb"][:1]*3):
             raise ValueError("RICOH B&W 必须使用三行相同的矩阵与三条相同的曲线")
     ricoh_profile = any(f["key"] == "NF" for f in extra_films)
@@ -1842,13 +1871,16 @@ def patch_ffboot_ultimate(
     total_icons = 0
     for f in films:
         ch1, ch2 = f["letters"]
-        if ricoh_profile:
+        if compact and f["key"] == "HN":
+            icon_set = base.build_cutout_h(nc_template_icons)
+        elif ricoh_profile:
             icon_set = base.build_compact_film_gvff_set(nc_template_icons, f["letters"])
         else:
             icon_set = base.build_film_gvff_set(nc_template_icons, ch1, ch2, f["use_official_nc_gvff"])
         f["ico_ids"] = {}
         # 理光配置采用紧凑图标，存入 GVFF 以给 Entry2 的肩屏及主题资源留空间。
-        alloc_icon = alloc_entry2 if f["key"] in (*BASE_EXTRA_FILM_KEYS, "PF") else alloc_gvff
+        in_entry2 = f["key"] in (*BASE_EXTRA_FILM_KEYS, "PF") or (compact and f["key"] == "BW")
+        alloc_icon = alloc_entry2 if in_entry2 else alloc_gvff
         for ic in icon_set:
             va = alloc_icon(ic["payload"], f"{f['key']}_{ic['kind']}")
             wh = (ic["h"] << 16) | ic["w"]
@@ -2082,10 +2114,22 @@ def patch_ffboot_ultimate(
         ("Film Sim Bracket 2", [0x00F2AE80],             0x00F9F9D8, 0x00F64838, "bracket"),
         ("Film Sim Bracket 3", [0x00F67D18],             0x00F46300, 0x00F5A948, "bracket"),
     ]
+    # The three bracket selectors share immutable, byte-identical tables.
+    # Reuse exact matches only, keeping separate descriptors and settings.
+    film_tables: dict[bytes, int] = {}
+
+    def alloc_film_table(blob: bytes, desc: str) -> int:
+        if not compact:
+            return alloc_gvff(blob, desc)
+        key = bytes(blob)
+        if key not in film_tables:
+            film_tables[key] = alloc_gvff(blob, desc)
+        return film_tables[key]
+
     for gname, desc_vas, old_val, old_disp, mkind in film_menu_groups:
         val_blob, disp_blob = base.expand_menu_tables(buf, old_val, old_disp, make_film_insertions(mkind))
-        new_val_va = alloc_gvff(val_blob, f"{gname} val")
-        new_disp_va = alloc_gvff(disp_blob, f"{gname} disp")
+        new_val_va = alloc_film_table(val_blob, f"{gname} val")
+        new_disp_va = alloc_film_table(disp_blob, f"{gname} disp")
         for dva in desc_vas:
             base.wr_u32(buf, dva + 0x14, new_val_va,  expected=old_val,  desc=f"{gname} val_ptr")
             base.wr_u32(buf, dva + 0x18, new_disp_va, expected=old_disp, desc=f"{gname} disp_ptr")
@@ -2317,7 +2361,7 @@ def patch_ffboot_ultimate(
             curves_blob.extend(struct.pack("<28H", *ch))
         matrices_blob.extend(struct.pack("<9hH", *f["matrix_q10"], 0))
 
-    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films))
+    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films), compact=compact)
     if base.STUB_SWITCHES_VA + len(stub_sw) > base.DATA_CURVES_VA:
         raise ValueError("胶片模式跳板超过保留空间")
     base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.STUB_SWITCHES_VA, stub_sw, "switch_trampolines")

@@ -1,9 +1,9 @@
-# X-H1 v1.1.6-beta.1 + 27 档理光滤镜 源码说明
+# X-H1 早期肩屏构建 + 27 档理光滤镜 源码说明
 
-基于作者 **v1.1.6-beta.1**（commit `428866bf`，2026-12-10）源码修改：
+基于作者 **早期肩屏构建**（commit `428866bf`，2026-12-10）源码修改：
 在 20 档基础（16 原厂 + NC/EB/NN/RA）上加入 **FC/P4 + 理光 5 款（NF/RV/RT/RS/BW）**，共 **27 档**，并保留 v1.1.6 的复古肩屏（数据背）功能。
 
-## 一、改动清单（相对官方 v1.1.6-beta.1）
+## 一、改动清单（相对官方 早期肩屏构建）
 
 ### 1. `patch_xh1_ultimate.py`
 - `EXPERIMENTAL_FILM_KEYS`：`("FC","P4")` → `("FC","P4","NF","RV","RT","RS","BW")`
@@ -74,7 +74,7 @@ fb.build_fastboot_package(stock_sd, FWUP0015.DAT, sd_build/"ffboot.bin", out_dir
 ## 五、文件说明
 
 ```
-patch_xh1_*.py            修改后的源码（覆盖官方 v1.1.6-beta.1 同名文件）
+patch_xh1_*.py            修改后的源码（覆盖官方 早期肩屏构建 同名文件）
 build_sd.py / build_fastboot.py   构建脚本（官方原样）
 tools/classic_lcd_assets.py       肩屏款式资源（已扩展）
 xh1_ultimate_22_experimental.json 配置（27 档 + 理光官方矩阵）

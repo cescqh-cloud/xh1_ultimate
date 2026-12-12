@@ -414,6 +414,29 @@ def build_stage_b_stub(va: int, enable_lz: bool = True) -> tuple[bytes, int, int
     return blob, b1_va, b2_va, b3_va
 
 
+def lcd_exposure_span(target: bytes) -> tuple[int, int] | None:
+    """Locate the S3 exposure glyphs by descriptors, independent of film count.
+
+    A reconstructed DAT has zero padding here. On a warm SD start the matching
+    bytes need not be zero. Include all blank rows and the final space glyph.
+    """
+    from tools.classic_lcd_assets import EXPOSURE_FONT_HEIGHT, EXPOSURE_FONT_SPECS
+
+    start, limit = 0x010EC7B0, 0x010ECFE0  # S3 SEG0_TAIL, exclusive end
+    count = len(EXPOSURE_FONT_SPECS)
+    stride = (EXPOSURE_FONT_HEIGHT + 3) & ~3
+    for desc in range(start, limit - 8 * count + 1, 8):
+        first = rd32(target, desc + 4)
+        end = first + (count - 1) * stride + EXPOSURE_FONT_HEIGHT
+        if first < desc + count * 8 or first % 4 or end > limit:
+            continue
+        if all(struct.unpack_from("<BBHI", target, desc + 8 * i)
+               == (width, EXPOSURE_FONT_HEIGHT, 0, first + stride * i)
+               for i, (_, width, _) in enumerate(EXPOSURE_FONT_SPECS)):
+            return first, end
+    return None
+
+
 def extract_hunks(
     pure: bytes,
     target: bytes,
@@ -558,7 +581,13 @@ def build_fastboot_package(
         (SEG0_HOOK_B2_VA, struct.pack("<I", enc_b(SEG0_HOOK_B2_VA, b2_va, link=True))),
         (SEG0_HOOK_B3_VA, struct.pack("<I", enc_b(SEG0_HOOK_B3_VA, b3_va, link=True))),
     ]
-    h0 = extract_hunks(pure, target, [(0x00B51000, 0x010ED000)], extra_patches=seg0_extra, merge_gap=8)
+    seg0_ranges = [(0x00B51000, 0x010ED000)]
+    exposure = lcd_exposure_span(target)
+    if exposure:
+        lo, hi = exposure
+        seg0_ranges = [(0x00B51000, lo), (hi, 0x010ED000)]
+        seg0_extra.append((lo, target[lo:hi]))
+    h0 = extract_hunks(pure, target, seg0_ranges, extra_patches=seg0_extra, merge_gap=8)
     h1 = extract_hunks(pure, target, [(0x0156D000, 0x01D03000)], merge_gap=8)
     h3 = extract_hunks(pure, target, [(0x02658000, 0x030DC000)], merge_gap=8)
 
@@ -609,6 +638,9 @@ def build_fastboot_package(
 
     # 4. 五段字节级回环仿真验证（逐字节比对 + 非 2.15 锚点安全回退测试）
     sim = bytearray(pure)
+    if exposure:
+        lo, hi = exposure
+        sim[lo:hi] = b"\xff" * (hi - lo)
     assert simulate_apply_group(sim, mini, tbl0_va)
     assert simulate_apply_group(sim, mini, tbl1_va)
     assert simulate_apply_group(sim, mini, tbl2_va)

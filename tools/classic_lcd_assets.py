@@ -54,7 +54,7 @@ RICOH_VINTAGE_SPECS = (
     (26, 29, "BW", "BW", "B&W", "MONO", "ricoh_mono", False),
 )
 NATURAL_SPEC = (27, 30, "HN", "HN", "HASSELBLAD", "DAYLIGHT", "natural_daylight", False)
-VINTAGE_FILM_COUNTS = (20, 22, 27, 28, 29)
+VINTAGE_FILM_COUNTS = (20, 22, 24, 27, 28, 29)
 
 
 def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
@@ -62,6 +62,8 @@ def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str,
         return [spec for spec in VINTAGE_FILM_SPECS if spec[7]]
     if film_count == 22:
         return list(VINTAGE_FILM_SPECS)
+    if film_count == 24:
+        return [*VINTAGE_FILM_SPECS, (22, *RICOH_VINTAGE_SPECS[-1][1:]), (23, *NATURAL_SPEC[1:])]
     if film_count == 29:
         positive = (28, 31, "PF", *RICOH_POSITIVE_SPEC[3:7], False)
         return [*VINTAGE_FILM_SPECS, *RICOH_VINTAGE_SPECS, NATURAL_SPEC, positive]

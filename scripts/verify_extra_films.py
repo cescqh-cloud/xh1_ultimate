@@ -192,11 +192,11 @@ def verify(image, films):
 
     cpu.hook_add(UC_HOOK_CODE, original_curve, begin=base.XH1_BUILD_CURVE_1CH_VA, end=base.XH1_BUILD_CURVE_1CH_VA)
 
-    cases = [(film, 0xF000 + 0x100 * i) for i, film in enumerate(films, 1)]
-    if any(film["key"] == "PF" for film in films):
+    cases = [(film, 0xF000 + 0x100 * (film["mode_id"] - 22)) for film in films]
+    if any(film["key"] == "PF" for film in films) or len(films) == 4:
         # 29 款必须输出原 22 款 EB 的实际参数，包括从旧档位恢复时的转换值。
         eb = ultimate.load_ultimate_config(Path(__file__).resolve().parents[1] /
-                                          "xh1_ultimate_22_experimental.json")["films"]["EB"]
+                                          ("xh1_ultimate_24.json" if len(films) == 4 else "xh1_ultimate_22_experimental.json"))["films"]["EB"]
         cases.append((dict(eb, ui_id=2, mode_id=20, bkup_id=20, ptp_id=0x11, dev_id=18, slot=2), 0x0900))
     for film, expected_code in cases:
         ui = film["ui_id"]

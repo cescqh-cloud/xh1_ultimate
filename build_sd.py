@@ -17,6 +17,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, help="输出到新目录")
     parser.add_argument("--ricoh", action="store_true", help="构建含理光胶片的 27 档配置（默认使用原 22 档）")
     parser.add_argument("--natural-color", action="store_true", help="在理光 27 档上追加日光实验胶片 HN，保留 RA")
+    parser.add_argument("--compact-24", action="store_true", help="24 款，理光只保留黑白，含半按白平衡增强与胶卷图标")
     parser.add_argument("--all-films", action="store_true", help="构建 29 款，保留 EB 及独立的理光正片 PF、HN")
     parser.add_argument("--imaging-test", action="store_true", help="29 款理光黑白及半按白平衡实验")
     parser.add_argument("--experimental-top-lcd-film", action="store_true",
@@ -32,9 +33,13 @@ def main() -> None:
     parser.add_argument("--tone-main-menu-only", action="store_true",
                         help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即全菜单含 Q 菜单同步启用 0.5 档）")
     args = parser.parse_args()
+    if args.compact_24:
+        if args.all_films or args.ricoh or args.natural_color:
+            parser.error("--compact-24 不能与其他胶片配置混用")
+        args.imaging_test = True
     if args.all_films and (args.ricoh or args.natural_color):
         parser.error("--all-films 已包含理光和 HN，请勿与旧版档位同时指定")
-    if args.imaging_test and not args.all_films:
+    if args.imaging_test and not (args.all_films or args.compact_24):
         parser.error("--imaging-test 需搭配 --all-films")
     tone_main_menu_only = args.tone_main_menu_only
 
@@ -54,7 +59,10 @@ def main() -> None:
         default_out += "_open_theme"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
-    if args.all_films:
+    if args.compact_24:
+        default_out += "_24"
+        config = root / "xh1_ultimate_24.json"
+    elif args.all_films:
         default_out += "_29"
         config = root / "xh1_ultimate_29.json"
     elif args.natural_color:

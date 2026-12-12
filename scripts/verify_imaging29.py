@@ -153,6 +153,7 @@ def film_reader(image):
     """Run the actual film dispatch and both curve paths with a stub stock generator."""
     u,b=vf.ultimate,vf.base
     c=vf.CONTEXT
+    bw_slot = 7 if len(film_ids(image)) == 24 else 11
     cpu=Uc(UC_ARCH_ARM,UC_MODE_ARM)
     cpu.mem_map(0x1000,((len(image)+4095)&~4095)-4096)
     cpu.mem_write(0x1000,image[0x1000:])
@@ -170,7 +171,7 @@ def film_reader(image):
         mode=vf.convert(cpu,0x264,ui,0,3)
         vf.run(cpu,b.XH1_MODE_JUMP_VA,regs={R0:c+b.CTX_PRESET_OFF,R1:mode})
         if ui==32:
-            assert mode==29 and cpu.mem_read(c+b.CTX_CUSTOM_SLOT_OFF,1)[0]==11
+            assert mode==29 and cpu.mem_read(c+b.CTX_CUSTOM_SLOT_OFF,1)[0]==bw_slot
         cpu.mem_write(vf.FRAME-0x6c,struct.pack("<9q",1024,0,0,0,1024,0,0,0,1024))
         vf.run(cpu,b.XH1_MATRIX_HOOK_VA,stop=b.XH1_MATRIX_HOOK_VA+4,regs={R5:c})
         m=struct.unpack('<9q',cpu.mem_read(vf.FRAME-0x6c,72))
@@ -192,22 +193,41 @@ def film_ids(image):
         if ui == 0x7ffffffe:
             break
         ids.append(ui)
-    assert len(set(ids)) == len(ids) == 29 and 32 in ids
+    assert len(set(ids)) == len(ids) in (24, 29) and 32 in ids
     return ids
 
 
 def compare_films(before, after):
     """Compare 29 x 3 x 3 matrix and live/still curve pairs, independent of WB."""
-    ids = film_ids(before)
-    assert film_ids(after) == ids
+    ids = film_ids(after)
+    if len(ids) == 24:
+        assert ids == [ui for ui in film_ids(before) if ui not in (28, 29, 30, 31, 34)]
+    else:
+        assert ids == film_ids(before)
     old_cpu, old = film_reader(before)
     new_cpu, new = film_reader(after)
     changed = []
     for ui in ids:
         for cce in range(3):
             for blue in range(3):
-                if old(ui, cce, blue) != new(ui, cce, blue):
+                m0, v0 = old(ui, cce, blue)
+                m1, v1 = new(ui, cce, blue)
+                if len(ids) == 24:
+                    assert m0 == m1, (ui, cce, blue)
+                    if ui in (2, 32):
+                        p = struct.unpack("<84H", v0)
+                        q = struct.unpack("<84H", v1)
+                        step = [b - a for a, b in zip(p, q)]
+                        assert step[:28] == step[28:56] == step[56:]
+                        assert not step[0] and not any(step[13:28])
+                        assert min(step) == 0 and 0 < max(step) <= (205 if ui == 2 else 164)
+                        assert all(list(q[i:i+28]) == sorted(q[i:i+28]) for i in (0, 28, 56))
+                if (m0, v0) != (m1, v1):
                     changed.append([ui, cce, blue])
+    if len(ids) == 24:
+        assert sorted(changed) == [[ui, c, b] for ui in (2, 32) for c in range(3) for b in range(3)], changed
+        print("[PASS] 216 combinations, 198 unchanged, 18 shadow curve changes for BW and EB only")
+        return {"combinations": 216, "changed": changed}
     expected = [[32, c, b] for c in range(3) for b in range(3) if c or b]
     assert changed == expected, changed
     print("[PASS] 261 film/effect combinations, 253 unchanged, 8 RICOH B&W changes")
@@ -228,7 +248,7 @@ def monochrome(image):
                 checked[ce]=v
             assert checked[ce]==v
     assert len(set(checked.values()))==3, 'CCE must still adjust luminance'
-    controls={ui:read(ui,2,2) for ui in (2,27,33,34)}
+    controls={ui:read(ui,2,2) for ui in (2,27,33,34) if ui in film_ids(image)}
     # Stock FX Blue currently supplies an all-zero curve. Mutate it in
     # a disposable emulator only. A missing BW curve guard must fail.
     cpu.mem_write(u.SEG1_RO_CAVE_START+80+112+56+28,struct.pack('<h',100))
@@ -260,7 +280,7 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('image',type=Path)
     p.add_argument('--json',type=Path)
-    p.add_argument('--baseline', type=Path, help="Unmodified 29-film beta.2 full image")
+    p.add_argument('--baseline', type=Path, help="29-film imaging control for 24, or original 29-film control for 29")
     args=p.parse_args()
     image=args.image.read_bytes()
     out=verify(image)
