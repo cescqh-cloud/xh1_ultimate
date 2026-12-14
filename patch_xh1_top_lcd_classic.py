@@ -411,6 +411,29 @@ def build_s3_char_tables() -> bytes:
     return bytes(gid_off) + bytes(char_w)
 
 
+def merged_32x26_glyph_ids(
+    film_count: int,
+    films_for_32x26: list[dict],
+    *,
+    with_exposure_bar: bool = True,
+) -> list[int]:
+    """为合并模式下的 32×26 胶片图标分配无冲突字模号：前 6 个占 0x1DF..0x1E4，超出部分顺延至曝光字模之后。"""
+    specs = active_vintage_specs(film_count)
+    film_specs_32 = top_lcd.selected_films(films_for_32x26)
+    base_max_slots = FIRST_CLASSIC_GLYPH - top_lcd.FIRST_GLYPH  # 6 (0x1DF..0x1E4)
+    if with_exposure_bar:
+        overflow_base = first_exposure_glyph(film_count) + len(assets.EXPOSURE_FONT_SPECS)
+    else:
+        overflow_base = FIRST_CLASSIC_GLYPH + len(specs)
+    gids: list[int] = []
+    for idx in range(len(film_specs_32)):
+        if idx < base_max_slots:
+            gids.append(top_lcd.FIRST_GLYPH + idx)
+        else:
+            gids.append(overflow_base + (idx - base_max_slots))
+    return gids
+
+
 def build_s2_vintage_bundle(
     buf: bytes | bytearray,
     seg0_code_va: int,
@@ -438,6 +461,11 @@ def build_s2_vintage_bundle(
         last_glyph = exp_first + len(assets.EXPOSURE_FONT_SPECS) - 1
     else:
         last_glyph = FIRST_CLASSIC_GLYPH + len(specs) - 1
+    # 前 6 个 32×26 胶片图标固定落在 0x1DF..0x1E4（绝不与 FIRST_CLASSIC_GLYPH=0x1E5 重叠）；
+    # 24 档超出的第 7/8 个（BW/HN）自动分配在曝光字模之后的紧邻空字模号
+    film_gids_32 = merged_32x26_glyph_ids(film_count, films_for_32x26, with_exposure_bar=with_exposure_bar) if film_specs_32 else []
+    if film_gids_32:
+        last_glyph = max(last_glyph, max(film_gids_32))
     extra_descriptors = list(extra_descriptors or [])
     if any(gid <= last_glyph for gid, _w, _h, _ptr in extra_descriptors):
         raise ValueError("开放主题字模与内置封面或曝光字模重叠")
@@ -461,8 +489,7 @@ def build_s2_vintage_bundle(
         return va
 
     film_meta_32 = {}
-    for idx, (key, _ui, _mode) in enumerate(film_specs_32):
-        gid = top_lcd.FIRST_GLYPH + idx
+    for (key, _ui, _mode), gid in zip(film_specs_32, film_gids_32):
         ptr = alloc_seg0_tail(top_lcd.film_bitmap(key))
         struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, 32, 26, 0, ptr)
         film_meta_32[key] = {"glyph_id": hex(gid), "bitmap_va": hex(ptr)}
@@ -472,9 +499,10 @@ def build_s2_vintage_bundle(
         for idx, (ch, gw, _rows) in enumerate(assets.EXPOSURE_FONT_SPECS):
             gid = exp_first + idx
             _cidx, _cw, gbytes = assets.EXPOSURE_CHAR_MAP[ch]
+            gh = assets.EXPOSURE_CHAR_HEIGHT[ch]
             ptr = alloc_seg0_tail(gbytes)
-            struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, gw, assets.EXPOSURE_FONT_HEIGHT, 0, ptr)
-            exp_glyph_meta[ch] = {"glyph_id": hex(gid), "w": gw, "h": assets.EXPOSURE_FONT_HEIGHT, "bitmap_va": hex(ptr)}
+            struct.pack_into("<BBHI", desc_bytes, (gid - first_glyph) * 8, gw, gh, 0, ptr)
+            exp_glyph_meta[ch] = {"glyph_id": hex(gid), "w": gw, "h": gh, "bitmap_va": hex(ptr)}
 
     for gid, w, h, ptr in extra_descriptors:
         if (gid - first_glyph) * 8 + 8 > len(desc_bytes):
@@ -863,6 +891,79 @@ def build_s2_dispatch_hook(
         emit(arm.enc_mov_imm(1, assets.EXP_BOX_ISO[0]))
         emit(arm.enc_mov_imm(2, assets.EXP_BOX_ISO[1]))
         emit(arm.enc_mov_imm(3, assets.EXP_TEXT_Y))
+        branch("enqueue_exp_text", link=True)
+
+        # --- Slot 4：实时电池图标 (0..4 格) + 电量百分比 0x026A6BE0(33) -> 底部电量片边窗 ---
+        # 原厂 0x026A6BE0(33) 返回如 "100%" / " 85%" / "  9%" / "  0%"（带前导空格）
+        # 跳过前导空格，边解析十进制 pct (0..100) 边将 '0'..'9' 映射为 8px 迷你数字 'a'..'j' (+0x31)
+        emit(arm.enc_mov_imm(0, 33))
+        branch(NATIVE_EXP_FORMAT_VA, link=True)   # r0 = raw battery pct str
+        mark("bat_skip_sp")
+        emit(0xE5D03000)                          # ldrb r3, [r0]
+        emit(arm.enc_cmp_imm8(3, ord(" ")))
+        emit(0x02800001)                          # addeq r0, r0, #1
+        branch("bat_skip_sp", cond=0)             # beq  bat_skip_sp
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("bat_empty", cond=0)               # beq  bat_empty
+
+        # 写 [sp+1]='_' (2px 间隙)，从 [sp+2] 开始写映射后的数字与 '%'，同步累加 r6 = pct
+        emit(arm.enc_mov_imm(3, ord("_")))
+        emit(0xE5CD3001)                          # strb '_', [sp, #1]
+        emit(arm.enc_add_imm8(5, 13, 2))          # r5 = sp + 2 (dst)
+        emit(arm.enc_mov_imm(6, 0))               # r6 = pct (0..100)
+        emit(arm.enc_mov_imm(7, 4))               # r7 = max_chars (最多 "100%" 4 字符)
+        mark("bat_loop")
+        emit(0xE4D03001)                          # ldrb r3, [r0], #1
+        emit(arm.enc_cmp_imm8(3, 0))
+        branch("bat_loop_done", cond=0)
+        emit(arm.enc_sub_imm8(12, 3, ord("0")))   # ip = ch - '0'
+        emit(arm.enc_cmp_imm8(12, 9))
+        branch("bat_not_digit", cond=8)           # bhi  bat_not_digit
+        # pct = pct * 10 + digit (r6 = r6*5*2 + ip)
+        emit(0xE0866106)                          # add  r6, r6, r6, lsl #2 (r6 *= 5)
+        emit(0xE08C6086)                          # add  r6, ip, r6, lsl #1 (r6 = r6*2 + digit)
+        emit(arm.enc_add_imm8(3, 12, ord("a")))   # r3 = 'a' + digit (8px 迷你数字)
+        mark("bat_store_ch")
+        emit(0xE4C53001)                          # strb r3, [r5], #1
+        emit(0xE2577001)                          # subs r7, r7, #1
+        branch("bat_loop", cond=1)
+        branch("bat_loop_done")
+        mark("bat_not_digit")
+        emit(arm.enc_cmp_imm8(3, ord("%")))
+        branch("bat_store_ch", cond=0)            # beq  保留 '%'
+        branch("bat_loop_done")
+        mark("bat_loop_done")
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5C53000)                          # strb 0, [r5]
+
+        # 按实时电量 pct 选择 5 档 16×8 电池图标写入 [sp+0]：
+        # 0..10 -> 'v'(0格), 11..30 -> 'w'(1格), 31..55 -> 'x'(2格), 56..80 -> 'y'(3格), >80 -> 'z'(4格)
+        emit(arm.enc_mov_imm(3, ord("z")))
+        emit(arm.enc_cmp_imm8(6, 80))
+        emit(0x93A03000 | ord("y"))               # movls r3, #'y'
+        emit(arm.enc_cmp_imm8(6, 55))
+        emit(0x93A03000 | ord("x"))               # movls r3, #'x'
+        emit(arm.enc_cmp_imm8(6, 30))
+        emit(0x93A03000 | ord("w"))               # movls r3, #'w'
+        emit(arm.enc_cmp_imm8(6, 10))
+        emit(0x93A03000 | ord("v"))               # movls r3, #'v'
+        emit(0xE5CD3000)                          # strb r3, [sp, #0]
+        branch("bat_enq")
+
+        mark("bat_empty")
+        # 异常空串回退为 "v_mm%"（0 格电池 + "--%"）
+        load_u32(3, (ord("m") << 24) | (ord("m") << 16) | (ord("_") << 8) | ord("v"))
+        emit(0xE58D3000)                          # str  "v_mm", [sp, #0]
+        emit(arm.enc_mov_imm(3, ord("%")))
+        emit(0xE5CD3004)                          # strb '%', [sp, #4]
+        emit(arm.enc_mov_imm(3, 0))
+        emit(0xE5CD3005)                          # strb 0,   [sp, #5]
+
+        mark("bat_enq")
+        emit(0xE1A0000D)                          # mov  r0, sp
+        emit(arm.enc_mov_imm(1, assets.BAT_BOX[0]))
+        emit(arm.enc_mov_imm(2, assets.BAT_BOX[1]))
+        emit(arm.enc_mov_imm(3, assets.BAT_TEXT_Y))
         branch("enqueue_exp_text", link=True)
 
     emit(arm.enc_add_imm8(13, 13, 88))    # add  sp, sp, #88

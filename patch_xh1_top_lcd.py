@@ -12,6 +12,7 @@ TEMPLATE_SIZE = 0x54
 FIRST_GLYPH = 0x1DF  # Keep the original 0x1DE null descriptor unchanged.
 FILMS = (('NC', 6, 19), ('EB', 2, 20), ('NN', 4, 21),
          ('RA', 27, 22), ('FC', 25, 23), ('P4', 26, 24))
+FILMS_24 = (*FILMS, ('BW', 32, 29), ('HN', 33, 30))
 LOOKUPS = ((0x00CE3848, 0), (0x00CE38E0, 3), (0x00CE3D8C, 3))
 GLYPH_FONT = {
     'N': ('10001', '11001', '11001', '10101', '10011', '10011', '10001'),
@@ -23,22 +24,27 @@ GLYPH_FONT = {
     'F': ('11111', '10000', '10000', '11110', '10000', '10000', '10000'),
     'P': ('11110', '10001', '10001', '11110', '10000', '10000', '10000'),
     '4': ('00010', '00110', '01010', '10010', '11111', '00010', '00010'),
+    'W': ('10001', '10001', '10001', '10101', '10101', '11011', '10001'),
+    'H': ('10001', '10001', '10001', '11111', '10001', '10001', '10001'),
 }
 
 
 def selected_films(films: list[dict]) -> list[tuple[str, int, int]]:
-    expected = FILMS[:len(films)]
-    if len(films) not in (4, 6) or any(
-        (film['key'], film['ui_id'], film['mode_id']) != spec
-        for film, spec in zip(films, expected)
-    ):
-        raise ValueError('肩屏实验仅支持已核对的 20/22 档胶片映射')
+    if len(films) in (4, 6):
+        expected = FILMS[:len(films)]
+    elif len(films) == 8:
+        expected = FILMS_24
+    else:
+        raise ValueError('肩屏实验仅支持已核对的 20/22/24 档胶片映射')
+    if any((film['key'], film['ui_id'], film['mode_id']) != spec
+           for film, spec in zip(films, expected)):
+        raise ValueError('肩屏实验仅支持已核对的 20/22/24 档胶片映射')
     return list(expected)
 
 
 def film_bitmap(key: str) -> bytes:
-    """Six fixed 32x26, MSB-first 1bpp assets; no run-time text renderer."""
-    if key not in {film[0] for film in FILMS}:
+    """Fixed 32x26, MSB-first 1bpp assets; no run-time text renderer."""
+    if key not in {film[0] for film in FILMS_24}:
         raise ValueError(f'未知肩屏标识 {key}')
     pixels = [[0] * 32 for _ in range(26)]
     for x in range(2, 30):
@@ -96,17 +102,26 @@ def build_resources(start: int, films: list[dict]) -> tuple[bytes, list[tuple[in
     }
 
 
-def build_templates(buf: bytes | bytearray, films: list[dict]) -> bytes:
+def build_templates(
+    buf: bytes | bytearray,
+    films: list[dict],
+    *,
+    glyph_ids: list[int] | None = None,
+) -> bytes:
     specs = selected_films(films)
+    if glyph_ids is None:
+        glyph_ids = [FIRST_GLYPH + index for index in range(len(specs))]
+    if len(glyph_ids) != len(specs):
+        raise ValueError('肩屏模板 glyph_ids 数量与胶片数不匹配')
     native = bytes(buf[NATIVE_TEMPLATE:NATIVE_TEMPLATE + TEMPLATE_SIZE])
     if (struct.unpack_from('<I', native, 4)[0] != 0x9F
             or struct.unpack_from('<I', native, 12)[0] != 0x12
             or struct.unpack_from('<2H', native, 24) != (32, 26)):
         raise ValueError('原厂肩屏胶片模板格式异常')
     result = bytearray()
-    for index in range(len(specs)):
+    for gid in glyph_ids:
         template = bytearray(native)
-        struct.pack_into('<I', template, 4, FIRST_GLYPH + index)
+        struct.pack_into('<I', template, 4, gid)
         result += template
     return bytes(result)
 
@@ -130,24 +145,6 @@ def build_selectors(start: int, films: list[dict], templates: int) -> tuple[byte
         if value > 0xFFFF:
             emit(arm.enc_movt(reg, value >> 16))
 
-    def guards(reject: str, cached: bool) -> None:
-        emit(0xE1942005)  # orrs r2,r4,r5
-        branch(reject, 1)
-        constant(2, 0x01300BA8)
-        emit(0xE5D22000)
-        emit(arm.enc_sub_imm8(2, 2, 0x21))
-        emit(arm.enc_cmp_imm8(2, 3))
-        branch(reject, 8)
-        emit(0xEC510B18)  # vmov r0,r1,d8: actual live UI, not Q or MODE
-        emit(arm.enc_cmp_imm8(1, 0))
-        branch(reject, 1)
-        if cached:
-            emit(0xE1500008)  # cmp r0,r8; no UI/BKUP-domain guessing
-            branch(reject, 1)
-        for key, ui, _ in specs:
-            emit(arm.enc_cmp_imm8(0, ui))
-            branch(key, 0)
-
     mark('cache')
     emit(arm.enc_cmp_imm8(0, 0))
     branch(0x029D33E8, 1)  # already matched a stock value: original CMP/branch
@@ -156,7 +153,16 @@ def build_selectors(start: int, films: list[dict], templates: int) -> tuple[byte
     emit(0xE5D22000)
     emit(arm.enc_cmp_imm8(2, 1))
     branch('cache_reject', 1)
-    guards('cache_reject', True)
+    emit(0xE1942005)  # orrs r2,r4,r5
+    branch('cache_reject', 1)
+    emit(0xEC510B18)  # vmov r0,r1,d8
+    emit(arm.enc_cmp_imm8(1, 0))
+    branch('cache_reject', 1)
+    emit(0xE1500008)  # cmp r0,r8; no UI/BKUP-domain guessing
+    branch('cache_reject', 1)
+    emit(arm.enc_mov_imm(3, 1))  # r3=1 -> cache reject path
+    branch('match_common')
+
     mark('cache_reject')
     emit(0xE8BD000F)
     emit(arm.enc_cmp_imm8(0, 0))
@@ -169,16 +175,38 @@ def build_selectors(start: int, films: list[dict], templates: int) -> tuple[byte
     emit(0xE5D22000)
     emit(arm.enc_cmp_imm8(2, 0))
     branch('live_reject', 1)
-    guards('live_reject', False)
+    emit(0xE1942005)  # orrs r2,r4,r5
+    branch('live_reject', 1)
+    emit(0xEC510B18)  # vmov r0,r1,d8
+    emit(arm.enc_cmp_imm8(1, 0))
+    branch('live_reject', 1)
+    emit(arm.enc_mov_imm(3, 0))  # r3=0 -> live reject path
+
+    mark('match_common')
+    constant(2, 0x01300BA8)
+    emit(0xE5D22000)
+    emit(arm.enc_sub_imm8(2, 2, 0x21))
+    emit(arm.enc_cmp_imm8(2, 3))
+    branch('common_reject', 8)
+    for index, (key, ui, _) in enumerate(specs):
+        emit(arm.enc_cmp_imm8(0, ui))
+        emit(0x03A01000 | index)  # moveq r1, #index
+        branch('enqueue', 0)
+
+    mark('common_reject')
+    emit(arm.enc_cmp_imm8(3, 0))
+    branch('cache_reject', 1)
+
     mark('live_reject')
     emit(0xE8BD000F)
     branch(0x029D3B20)
 
-    for index, (key, _, _) in enumerate(specs):
-        mark(key)
-        constant(1, templates + index * TEMPLATE_SIZE)
-        branch('enqueue')
     mark('enqueue')
+    # r1 = film index -> r1 = templates + r1 * TEMPLATE_SIZE (84)
+    emit(arm.enc_mov_imm(2, TEMPLATE_SIZE))
+    emit(0xE0010291)  # mul r1, r1, r2
+    constant(2, templates)
+    emit(0xE0811002)  # add r1, r1, r2
     # 88-byte local copy keeps 8-byte call alignment. Native enqueue copies
     # glyph/coordinates into its queue before this stack allocation is freed.
     emit(arm.enc_sub_imm8(13, 13, 88))

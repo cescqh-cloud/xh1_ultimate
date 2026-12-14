@@ -31,12 +31,16 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import patch_xh1_ael_wlan as ael_wlan  # noqa: E402
 import patch_xh1_film_suite as base  # noqa: E402
 import patch_xh1_presets as presets  # noqa: E402
+import patch_xh1_quick_movie as quick_movie  # noqa: E402
 import patch_xh1_standby as standby  # noqa: E402
 import patch_xh1_top_lcd as top_lcd  # noqa: E402
 import patch_xh1_top_lcd_classic as top_lcd_classic  # noqa: E402
 import patch_xh1_open_theme as open_theme  # noqa: E402
+import patch_xh1_xpan as xpan_mod  # noqa: E402
+import patch_xh1_af_boost as af_boost_mod  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 1. 全固件安全黄金空洞布局（已实锤全零、0 引用、MMU 映射区内）
@@ -52,9 +56,27 @@ ENTRY2_DYN_START  = 0x00782800  # CapTableIndex / C1-C7 白名单 / 新增菜单
 SEG0_CODE_CAVE_START = 0x00E78940
 SEG0_CODE_CAVE_END   = 0x00E78FE0
 
-# seg1 .text 头部可执行空洞 [0x0156D040..0x0156DFE0) (4,000 B, 0 引用)
+# seg1 .text 头部可执行空洞 [0x0156D040..0x0156DFE0) (4,000 B, 0 引用, MMU flags=R|X)
 SEG1_HEAD_CAVE_START = 0x0156D040
 SEG1_HEAD_CAVE_END   = 0x0156DFE0
+
+# seg1 .text 尾部可执行空洞两段（均经 0x0157A020 实锤 flags=5: R|X，严格避让 0x01B21A80..0x01B21B94）
+SEG1_TEXT_TAIL_A_START = 0x01B218E0
+SEG1_TEXT_TAIL_A_END   = 0x01B21A80  # 416 B
+SEG1_TEXT_TAIL_START   = 0x01B21BA0
+SEG1_TEXT_TAIL_END     = 0x01B22000  # 1,120 B
+
+# X-H1 2.15 经 0x00D4101C / 0x0157A020 反汇编实锤的 MMU 可执行 (X=1) 区间；严禁向 XN=1 数据段写入任何指令
+MMU_EXEC_RANGES = (
+    (0x00B51000, 0x00E79000),  # seg0.text (flags=5: R|X)
+    (0x0156D000, 0x01B22000),  # seg1.text (flags=5: R|X)
+)
+
+
+def assert_mmu_exec_range(va: int, size: int, desc: str) -> None:
+    """强制红线：所有可执行 ARM 补丁必须落在已实锤的 MMU R|X 区间，严禁落入 XN=1 数据洞。"""
+    if not any(s <= va and va + size <= e for s, e in MMU_EXEC_RANGES):
+        raise ValueError(f"MMU XN 违规：{desc} @ {va:#x}..{va + size:#x} 不在实锤可执行区间 {MMU_EXEC_RANGES}")
 
 # seg1 .rodata 静态数据空洞 [0x01BAA800..0x01BAB5C0) (3,520 B, 0 引用)
 SEG1_RO_CAVE_START   = 0x01BAA800
@@ -494,6 +516,80 @@ def build_seg0_nvram_write_main_only_stub(va: int, main_off: int, max_val: int =
     emit(base.enc_b(cur(), SEG0_NVRAM_W_TAIL, cond=0xE))
     insns[idx_bne] = base.enc_b(va + idx_bne * 4, lbl_store, cond=0x1)
     return struct.pack(f"<{len(insns)}I", *insns)
+
+
+def build_seg0_nvram_main_only_shared_bundle(
+    va: int,
+    items: list[tuple[str, int, int]],
+) -> tuple[bytes, dict[str, tuple[int, int]]]:
+    """构建共享型 Main-only NVRAM Read/Write 桩组（总占 96 + 16*N B，严守 SEG0_CODE_CAVE 空间）。
+
+    items: [(name, main_off, max_val), ...]，所有项复位默认值均为 0。
+    返回: (machine_code_bytes, {name: (read_entry_va, write_entry_va)})。
+    """
+    insns: list[int] = []
+    labels: dict[str, int] = {}
+    fixups: list[tuple[int, str, int]] = []
+    emit = insns.append
+
+    def mark(name: str) -> None:
+        labels[name] = va + len(insns) * 4
+
+    def branch(target: str, cond: int = 0xE) -> None:
+        fixups.append((len(insns), target, cond))
+        emit(0)
+
+    # 共享 Read 主体：r3 = main_off, r1 = bank, r2 = is_default -> r0 = u8 (36 B)
+    mark("common_read")
+    emit(0xE3520001)                                         # cmp    r2, #1
+    emit(0x03A00000)                                         # moveq  r0, #0
+    emit(0x08BD8818)                                         # popeq  {r3, r4, fp, pc}
+    emit(base.enc_movw(0, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(0, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
+    emit(base.enc_movw(2, NVRAM_BANK_STRIDE))
+    emit(enc_mla(0, 2, 1, 0))                                # r0 += bank * 0x1704
+    emit(0xE7D00003)                                         # ldrb   r0, [r0, r3]
+    emit(0xE8BD8818)                                         # pop    {r3, r4, fp, pc}
+
+    # 共享 Write 主体：ip = main_off, (若各项目 max_val 一致则直接立即数比较，否则用 r2)
+    uniform_max = items[0][2] if items and all(m == items[0][2] for _, _, m in items) else None
+    mark("common_write")
+    emit(0xE3570000)                                         # cmp    r7, #0
+    emit(0x13A04000)                                         # movne  r4, #0
+    if uniform_max is not None:
+        emit(0xE3540000 | (uniform_max & 0xFF))              # cmp    r4, #uniform_max
+    else:
+        emit(0xE1540002)                                     # cmp    r4, r2
+    emit(0x83A04000)                                         # movhi  r4, #0
+    emit(base.enc_movw(3, NVRAM_MAIN_BASE & 0xFFFF))
+    emit(base.enc_movt(3, (NVRAM_MAIN_BASE >> 16) & 0xFFFF))
+    emit(0xE3550000)                                         # cmp    r5, #0
+    branch("w_store", cond=0x1)                              # bne    w_store
+    emit(base.enc_movw(1, NVRAM_SHADOW_BASE & 0xFFFF))
+    emit(base.enc_movt(1, (NVRAM_SHADOW_BASE >> 16) & 0xFFFF))
+    emit(0xE7D3200C)                                         # ldrb   r2, [r3, ip]
+    emit(0xE7C1200C)                                         # strb   r2, [r1, ip]
+    mark("w_store")
+    emit(base.enc_movw(2, NVRAM_BANK_STRIDE))
+    emit(enc_mla(3, 2, 5, 3))
+    emit(0xE7C3400C)                                         # strb   r4, [r3, ip]
+    emit(base.enc_b(va + len(insns) * 4, SEG0_NVRAM_W_TAIL, cond=0xE))
+
+    entries: dict[str, tuple[int, int]] = {}
+    for name, main_off, max_val in items:
+        r_va = va + len(insns) * 4
+        emit(base.enc_movw(3, main_off))
+        branch("common_read")
+        w_va = va + len(insns) * 4
+        emit(base.enc_movw(12, main_off))
+        if uniform_max is None:
+            emit(0xE3A02000 | (max_val & 0xFF))              # mov    r2, #max_val
+        branch("common_write")
+        entries[name] = (r_va, w_va)
+
+    for idx, target, cond in fixups:
+        insns[idx] = base.enc_b(va + idx * 4, labels[target], cond=cond)
+    return struct.pack(f"<{len(insns)}I", *insns), entries
 
 
 # ---------------------------------------------------------------------------
@@ -1703,6 +1799,11 @@ def patch_ffboot_ultimate(
     experimental_open_theme: bool = False,
     theme_package: Path | None = None,
     imaging_test: bool = False,
+    experimental_xpan: bool = False,
+    experimental_af_boost: bool = False,
+    ael_wlan_shortcut: bool = False,
+    quick_movie_shortcut: bool = False,
+    quick_movie_mod_key: str = quick_movie.DEFAULT_MOD_KEY,
 ) -> dict:
     buf = bytearray(ffboot_in.read_bytes())
     if len(buf) < base.XH1_FFBOOT_MIN_SIZE:
@@ -1716,6 +1817,12 @@ def patch_ffboot_ultimate(
             raise ValueError("复古肩屏实验补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
         if classic_lcd_mode not in top_lcd_classic.CLASSIC_MODES:
             raise ValueError(f"不支持的复古肩屏模式 {classic_lcd_mode}，可选 {top_lcd_classic.CLASSIC_MODES}")
+    if (experimental_xpan or experimental_af_boost) and hashlib.sha256(buf).hexdigest() != top_lcd_classic.STOCK_SHA256:
+        raise ValueError("XPan / AF 提速补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
+    if ael_wlan_shortcut and hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
+        raise ValueError("实体 AE-L 一键无线补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
+    if quick_movie_shortcut and hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
+        raise ValueError("组合快捷键一键录像补丁需要校验一致的原版 X-H1 2.15 ffboot.bin")
     theme_pkg = None
     theme_data = b""
     if experimental_open_theme:
@@ -1825,6 +1932,8 @@ def patch_ffboot_ultimate(
     entry2_cursor = ENTRY2_DYN_START
     seg0_cursor = SEG0_CODE_CAVE_START
     seg1_head_cursor = SEG1_HEAD_CAVE_START
+    seg1_text_tail_a_cursor = SEG1_TEXT_TAIL_A_START
+    seg1_text_tail_cursor = SEG1_TEXT_TAIL_START
     seg1_ro_cursor = SEG1_RO_CAVE_START
 
     def alloc_gvff(blob: bytes, desc: str) -> int:
@@ -1844,6 +1953,7 @@ def patch_ffboot_ultimate(
     def alloc_seg0_code(blob: bytes, desc: str) -> int:
         nonlocal seg0_cursor
         va = seg0_cursor
+        assert_mmu_exec_range(va, len(blob), desc)
         base.wr_zero_cave(buf, SEG0_CODE_CAVE_START, SEG0_CODE_CAVE_END, va, blob, desc)
         seg0_cursor = (seg0_cursor + len(blob) + 3) & ~3
         return va
@@ -1851,9 +1961,47 @@ def patch_ffboot_ultimate(
     def alloc_seg1_head(blob: bytes, desc: str) -> int:
         nonlocal seg1_head_cursor
         va = seg1_head_cursor
+        assert_mmu_exec_range(va, len(blob), desc)
         base.wr_zero_cave(buf, SEG1_HEAD_CAVE_START, SEG1_HEAD_CAVE_END, va, blob, desc)
         seg1_head_cursor = (seg1_head_cursor + len(blob) + 3) & ~3
         return va
+
+    def alloc_seg1_text_tail_a(blob: bytes, desc: str) -> int:
+        nonlocal seg1_text_tail_a_cursor
+        va = seg1_text_tail_a_cursor
+        assert_mmu_exec_range(va, len(blob), desc)
+        base.wr_zero_cave(buf, SEG1_TEXT_TAIL_A_START, SEG1_TEXT_TAIL_A_END, va, blob, desc)
+        seg1_text_tail_a_cursor = (seg1_text_tail_a_cursor + len(blob) + 3) & ~3
+        return va
+
+    def alloc_seg1_text_tail(blob: bytes, desc: str) -> int:
+        nonlocal seg1_text_tail_cursor
+        va = seg1_text_tail_cursor
+        assert_mmu_exec_range(va, len(blob), desc)
+        base.wr_zero_cave(buf, SEG1_TEXT_TAIL_START, SEG1_TEXT_TAIL_END, va, blob, desc)
+        seg1_text_tail_cursor = (seg1_text_tail_cursor + len(blob) + 3) & ~3
+        return va
+
+    def pick_seg1_exec_slot(size: int) -> tuple[str, int]:
+        """在已实锤 R|X 的 seg1.text 空洞（head -> tail_a -> tail_b）中按容量选址。"""
+        if seg1_head_cursor + size <= SEG1_HEAD_CAVE_END:
+            return "seg1_head", seg1_head_cursor
+        if seg1_text_tail_a_cursor + size <= SEG1_TEXT_TAIL_A_END:
+            return "seg1_text_tail_a", seg1_text_tail_a_cursor
+        if seg1_text_tail_cursor + size <= SEG1_TEXT_TAIL_END:
+            return "seg1_text_tail_b", seg1_text_tail_cursor
+        raise ValueError(
+            f"seg1.text 可执行空洞不足（需 {size} B；head 剩 {SEG1_HEAD_CAVE_END - seg1_head_cursor} B，"
+            f"tail_a 剩 {SEG1_TEXT_TAIL_A_END - seg1_text_tail_a_cursor} B，"
+            f"tail_b 剩 {SEG1_TEXT_TAIL_END - seg1_text_tail_cursor} B）"
+        )
+
+    def commit_seg1_exec_slot(slot_name: str, blob: bytes, desc: str) -> int:
+        if slot_name == "seg1_head":
+            return alloc_seg1_head(blob, desc)
+        if slot_name == "seg1_text_tail_a":
+            return alloc_seg1_text_tail_a(blob, desc)
+        return alloc_seg1_text_tail(blob, desc)
 
     def alloc_seg1_ro(blob: bytes, desc: str) -> int:
         nonlocal seg1_ro_cursor
@@ -1996,6 +2144,34 @@ def patch_ffboot_ultimate(
             "on":       add_msg("开" if use_chinese else "ON", sub_bg_opt_props),
             "on_help":  add_msg("胶卷盒与光圈快门ISO显示" if use_chinese else "Film box with SS/F/ISO", sub_bg_help_props),
             "off_help": add_msg("恢复原厂专业参数肩屏" if use_chinese else "Restore native sub monitor", sub_bg_help_props),
+        }
+
+    # 实验性 XPan 65:24 宽幅开关文案（仅启用 --experimental-xpan 时追加，关闭时逐字节不变）
+    xpan_msg_ids: dict[str, int] = {}
+    if experimental_xpan:
+        x_title_props = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E60 * 10)
+        x_opt_props   = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E61 * 10)
+        x_help_props  = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E71 * 10)
+        xpan_msg_ids = {
+            "title":     add_msg("65:24 宽幅 (XPan)" if use_chinese else "65:24 XPAN ASPECT", x_title_props),
+            "crop":      add_msg("65:24 直出" if use_chinese else "65:24 DIRECT CROP", x_opt_props),
+            "crop_help": add_msg("选16:9即直出65:24 录像不受影响" if use_chinese else "16:9 -> 65:24 still, movie safe", x_help_props),
+            "mask":      add_msg("仅遮幅 (保3:2)" if use_chinese else "FRAME MASK ONLY", x_opt_props),
+            "mask_help": add_msg("取景65:24黑边 成片保留全画幅" if use_chinese else "65:24 mask, full 3:2 output", x_help_props),
+            "off_help":  add_msg("关闭宽幅 恢复原厂16:9画幅" if use_chinese else "Restore stock 16:9 aspect", x_help_props),
+        }
+
+    # 实验性 AF 增能提速开关文案（仅启用 --experimental-af-boost 时追加，关闭时逐字节不变）
+    af_boost_msg_ids: dict[str, int] = {}
+    if experimental_af_boost:
+        a_title_props = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E60 * 10)
+        a_opt_props   = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E61 * 10)
+        a_help_props  = struct.unpack_from("<5H", buf, 0x001E0000 + 0x0E71 * 10)
+        af_boost_msg_ids = {
+            "title":     add_msg("AF 增能提速" if use_chinese else "AF SPEED BOOST", a_title_props),
+            "on":        add_msg("开 (全时BOOST)" if use_chinese else "ON (ALWAYS BOOST)", a_opt_props),
+            "on_help":   add_msg("拍照解锁手柄级BOOST 保留过热保护" if use_chinese else "Keep BOOST, thermal/bat safe", a_help_props),
+            "off_help":  add_msg("关闭提速 恢复原厂电源管理" if use_chinese else "Restore stock power management", a_help_props),
         }
 
     max_msg_id = next_msg_id - 1
@@ -2473,8 +2649,14 @@ def patch_ffboot_ultimate(
 
     top_lcd_info = None
     classic_lcd_info = None
+    seg0_tail_cursor = top_lcd_classic.SEG0_TAIL_START
+    seg2_tail_cursor = top_lcd_classic.SEG2_TAIL_START
+    screen_setup_expanded = False
+    xpan_node_va = None
+    xpan_disp_va = None
+
     if experimental_classic_lcd:
-        # 校验尾洞全零，避免任何未知覆盖
+        # 统一校验尾洞全零，避免任何未知覆盖
         for cname, s, e in (
             ("SEG0_TAIL_CAVE", top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END),
             ("SEG2_TAIL_CAVE", top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END),
@@ -2482,6 +2664,7 @@ def patch_ffboot_ultimate(
             if any(buf[s:e]):
                 raise ValueError(f"{cname} [{s:#x}..{e:#x}) 非全零！")
 
+    if experimental_classic_lcd:
         if classic_lcd_mode == "diag":
             s1_res = top_lcd_classic.build_s1_resources(
                 seg0_cursor,
@@ -2492,10 +2675,12 @@ def patch_ffboot_ultimate(
                 buf, top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END,
                 s1_res["seg0_tail_va"], s1_res["seg0_tail_blob"], "CLASSIC_LCD_SEG0_TAIL",
             )
+            seg0_tail_cursor = max(seg0_tail_cursor, s1_res["seg0_tail_va"] + len(s1_res["seg0_tail_blob"]))
             base.wr_zero_cave(
                 buf, top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END,
                 s1_res["seg2_tail_va"], s1_res["seg2_tail_blob"], "CLASSIC_LCD_SEG2_TAIL",
             )
+            seg2_tail_cursor = max(seg2_tail_cursor, s1_res["seg2_tail_va"] + len(s1_res["seg2_tail_blob"]))
             s1_tpl_va = alloc_seg1_ro(top_lcd_classic.build_s1_templates(buf), "CLASSIC_LCD_S1_TEMPLATES")
             s1_hook_blob, s1_hook_patches = top_lcd_classic.build_s1_dispatch_hook(seg1_head_cursor, s1_tpl_va)
             s1_hook_va = alloc_seg1_head(s1_hook_blob, "CLASSIC_LCD_S1_DISPATCH")
@@ -2511,7 +2696,19 @@ def patch_ffboot_ultimate(
             # 先分配可能同时开启的 32×26 模板，再以对齐后的 entry2_cursor 放置压缩包
             templates_32_va = None
             if experimental_top_lcd_film:
-                templates_32_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
+                gids_32 = top_lcd_classic.merged_32x26_glyph_ids(film_total, films, with_exposure_bar=True)
+                tpl_32_blob = top_lcd.build_templates(buf, films, glyph_ids=gids_32)
+                if len(films) > 6:
+                    # 24 档共 8 张 32×26 模板 (672 B)：放入 SEG2_TAIL_CAVE 尾余 (避开 S2 缓冲与 quick_movie 槽 0x030DBB00..0x030DBB10)
+                    tpl_32_va = 0x030DBB10
+                    base.wr_zero_cave(
+                        buf, top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END,
+                        tpl_32_va, tpl_32_blob, "TOP_LCD_FILM_TEMPLATES_SEG2",
+                    )
+                    seg2_tail_cursor = max(seg2_tail_cursor, tpl_32_va + len(tpl_32_blob))
+                    templates_32_va = tpl_32_va
+                else:
+                    templates_32_va = alloc_entry2(tpl_32_blob, "TOP_LCD_FILM_TEMPLATES")
             # 若为 vintage 模式，挂接「屏幕设置 -> 复古胶卷肩屏 (开/关)」独立原生菜单开关
             menu_switch_meta = None
             if dyn_toggle:
@@ -2539,29 +2736,51 @@ def patch_ffboot_ultimate(
                     struct.pack("<12I", 0, MSG_FUJI_OFF, classic_lcd_msg_ids["off_help"], *([0] * 9)),
                     struct.pack("<12I", *([0xFFFFFFFF] * 12)),
                 ])
-                sw_val_va = alloc_entry2(sw_val_blob, "SUB_VAL_CLASSIC_LCD_2LEVEL")
-                sw_disp_va = alloc_entry2(sw_disp_blob, "DISP_CLASSIC_LCD_2LEVEL")
-                sw_node_va = alloc_entry2(
+                alloc_scr_meta = alloc_seg1_ro if experimental_xpan else alloc_entry2
+                sw_val_va = alloc_scr_meta(sw_val_blob, "SUB_VAL_CLASSIC_LCD_2LEVEL")
+                sw_disp_va = alloc_scr_meta(sw_disp_blob, "DISP_CLASSIC_LCD_2LEVEL")
+                sw_node_va = alloc_scr_meta(
                     clone_menu_node(SCREEN_SETUP_SUB_BG_NODE_VA, sw_item, sw_val_va, sw_disp_va, CLASSIC_LCD_NODE_ID),
                     "NODE_CLASSIC_LCD_SCREEN_SETUP",
                 )
+                scr_insertions = [
+                    (
+                        SCREEN_SETUP_SUB_BG_KEY,
+                        SCREEN_SETUP_CLASSIC_LCD_KEY,
+                        sw_node_va,
+                        (0x05D3, 0, classic_lcd_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ),
+                ]
+                # 若同时开启 XPan，则合并为单次 SCREEN_SETUP 扩容以节省 Entry2 空间
+                if experimental_xpan:
+                    xpan_disp_blob = b"".join([
+                        struct.pack("<12I", 0, xpan_msg_ids["crop"], xpan_msg_ids["crop_help"], *([0] * 9)),
+                        struct.pack("<12I", 0, xpan_msg_ids["mask"], xpan_msg_ids["mask_help"], *([0] * 9)),
+                        struct.pack("<12I", 0, MSG_FUJI_OFF,         xpan_msg_ids["off_help"],  *([0] * 9)),
+                        struct.pack("<12I", *([0xFFFFFFFF] * 12)),
+                    ])
+                    xpan_disp_va = alloc_seg1_ro(xpan_disp_blob, "DISP_XPAN_3LEVEL")
+                    xpan_node_va = alloc_seg1_ro(
+                        clone_menu_node(SCREEN_SETUP_SUB_BG_NODE_VA, xpan_mod.XPAN_ITEM_ID,
+                                        sub_val_3level_va, xpan_disp_va, xpan_mod.XPAN_NODE_ID),
+                        "NODE_XPAN_SCREEN_SETUP",
+                    )
+                    scr_insertions.append((
+                        SCREEN_SETUP_CLASSIC_LCD_KEY,
+                        xpan_mod.SCREEN_SETUP_XPAN_KEY,
+                        xpan_node_va,
+                        (0x05D3, 0, xpan_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0),
+                    ))
                 scr_val_blob, scr_disp_blob = expand_parent_menu_tables(
-                    buf, SCREEN_SETUP_OLD_VAL, SCREEN_SETUP_OLD_DISP,
-                    [
-                        (
-                            SCREEN_SETUP_SUB_BG_KEY,
-                            SCREEN_SETUP_CLASSIC_LCD_KEY,
-                            sw_node_va,
-                            (0x05D3, 0, classic_lcd_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0),
-                        ),
-                    ],
+                    buf, SCREEN_SETUP_OLD_VAL, SCREEN_SETUP_OLD_DISP, scr_insertions,
                 )
-                new_scr_val_va = alloc_entry2(scr_val_blob, "NEW_SCREEN_SETUP_VAL")
+                new_scr_val_va = alloc_scr_meta(scr_val_blob, "NEW_SCREEN_SETUP_VAL")
                 new_scr_disp_va = alloc_entry2(scr_disp_blob, "NEW_SCREEN_SETUP_DISP")
                 base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x14, new_scr_val_va,
                             expected=SCREEN_SETUP_OLD_VAL, desc="SCREEN_SETUP val_ptr")
                 base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x18, new_scr_disp_va,
                             expected=SCREEN_SETUP_OLD_DISP, desc="SCREEN_SETUP disp_ptr")
+                screen_setup_expanded = True
                 menu_switch_meta = {
                     "item_id": hex(sw_item),
                     "nvram_main_off": hex(sw_off),
@@ -2632,9 +2851,16 @@ def patch_ffboot_ultimate(
                 buf, top_lcd_classic.SEG0_TAIL_START, top_lcd_classic.SEG0_TAIL_END,
                 s2_res["seg0_tail_va"], s2_res["seg0_tail_blob"], "CLASSIC_LCD_SEG0_TAIL",
             )
+            seg0_tail_cursor = max(seg0_tail_cursor, s2_res["seg0_tail_va"] + len(s2_res["seg0_tail_blob"]))
             base.wr_zero_cave(
                 buf, top_lcd_classic.SEG2_TAIL_START, top_lcd_classic.SEG2_TAIL_END,
                 s2_res["seg2_tail_va"], s2_res["seg2_tail_blob"], "CLASSIC_LCD_SEG2_TAIL",
+            )
+            # S2/S3 在 SEG2_TAIL_CAVE 预留了 [0x030DB300..0x030DBB00) 作为 2,048 B 运行时解压缓冲区，须完整避让
+            seg2_tail_cursor = max(
+                seg2_tail_cursor,
+                s2_res["seg2_tail_va"] + len(s2_res["seg2_tail_blob"]),
+                top_lcd_classic.S2_DECOMP_BUF_VA + 2048,
             )
             mode_map_va = alloc_seg1_ro(s2_res["mode_map_blob"], "CLASSIC_LCD_S2_MODE_MAP")
             char_tables_va = alloc_seg1_ro(s2_res["char_tables_blob"], "CLASSIC_LCD_S3_CHAR_TABLES")
@@ -2671,8 +2897,10 @@ def patch_ffboot_ultimate(
         if experimental_top_lcd_film:
             if classic_lcd_mode == "diag":
                 templates_32_va = alloc_entry2(top_lcd.build_templates(buf, films), "TOP_LCD_FILM_TEMPLATES")
-            selectors, selector_patches = top_lcd.build_selectors(seg1_head_cursor, films, templates_32_va)
-            sel_va = alloc_seg1_head(selectors, "TOP_LCD_FILM_SELECTORS")
+            sel_probe, _ = top_lcd.build_selectors(SEG1_HEAD_CAVE_START, films, templates_32_va)
+            sel_slot, sel_va = pick_seg1_exec_slot(len(sel_probe))
+            selectors, selector_patches = top_lcd.build_selectors(sel_va, films, templates_32_va)
+            commit_seg1_exec_slot(sel_slot, selectors, "TOP_LCD_FILM_SELECTORS")
             all_lcd_patches.extend(selector_patches)
             top_lcd_info = {
                 "merged_into_classic_lcd": True,
@@ -2692,6 +2920,211 @@ def patch_ffboot_ultimate(
         for va, old, new, desc in (*resource_patches, *selector_patches):
             base.wr_u32(buf, va, new, expected=old, desc=desc)
 
+    # 若启用 XPan 或 AF-Boost，在纯可执行 SEG0_CODE_CAVE 预构建共享 Main-only NVRAM R/W 桩组，
+    # 并在 seg1.rodata 构造全列对称的设置菜单 3 档 ConvTable（col0/col1/col2 均有效，兼容设置菜单全路径）
+    # （绝不向 XN=1 的 SEG0_TAIL_CAVE 放入任何指令！）
+    shared_nvram_entries: dict[str, tuple[int, int]] = {}
+    conv_3level_setup_va: int | None = None
+    if experimental_xpan or experimental_af_boost:
+        conv_3level_setup_blob = struct.pack(
+            "<16I",
+            0, 0, 0, 1,
+            1, 1, 1, 2,
+            2, 2, 2, 3,
+            0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+        )
+        conv_3level_setup_va = alloc_seg1_ro(conv_3level_setup_blob, "CONV_3LEVEL_SETUP_MENU")
+        nv_specs: list[tuple[str, int, int]] = []
+        if experimental_xpan:
+            nv_specs.append(("xpan", xpan_mod.XPAN_MAIN_OFF, 2))
+        if experimental_af_boost:
+            nv_specs.append(("af_boost", af_boost_mod.AF_BOOST_MAIN_OFF, 2))
+        nv_blob, shared_nvram_entries = build_seg0_nvram_main_only_shared_bundle(seg0_cursor, nv_specs)
+        alloc_seg0_code(nv_blob, "NVRAM_RW_SHARED_XPAN_AF")
+
+    # 实验性模块：XPan 65:24 宽画幅（0=关 / 1=仅遮幅 / 2=65:24直出）
+    xpan_info = None
+    if experimental_xpan:
+        x_item = xpan_mod.XPAN_ITEM_ID
+        x_off = xpan_mod.XPAN_MAIN_OFF
+        assert conv_3level_setup_va is not None
+        base.wr_u32(buf, SEG0_CONV_INDEX_VA + x_item * 4, conv_3level_setup_va,
+                    expected=0, desc="Conv[0x04B] XPan 65:24")
+        r_x_va, w_x_va = shared_nvram_entries["xpan"]
+        base.wr_u32(buf, SEG0_NVRAM_READ_TBL + (x_item - 1) * 4, r_x_va,
+                    expected=SEG0_NVRAM_R_DEFAULT, desc="NV_R[0x04B] XPan 65:24")
+        base.wr_u32(buf, SEG0_NVRAM_WRITE_TBL + (x_item - 1) * 4, w_x_va,
+                    expected=SEG0_NVRAM_W_DEFAULT, desc="NV_W[0x04B] XPan 65:24")
+
+        if not screen_setup_expanded:
+            xpan_disp_blob = b"".join([
+                struct.pack("<12I", 0, xpan_msg_ids["crop"], xpan_msg_ids["crop_help"], *([0] * 9)),
+                struct.pack("<12I", 0, xpan_msg_ids["mask"], xpan_msg_ids["mask_help"], *([0] * 9)),
+                struct.pack("<12I", 0, MSG_FUJI_OFF,         xpan_msg_ids["off_help"],  *([0] * 9)),
+                struct.pack("<12I", *([0xFFFFFFFF] * 12)),
+            ])
+            xpan_disp_va = alloc_seg1_ro(xpan_disp_blob, "DISP_XPAN_3LEVEL")
+            xpan_node_va = alloc_seg1_ro(
+                clone_menu_node(SCREEN_SETUP_SUB_BG_NODE_VA, x_item,
+                                sub_val_3level_va, xpan_disp_va, xpan_mod.XPAN_NODE_ID),
+                "NODE_XPAN_SCREEN_SETUP",
+            )
+            scr_val_blob, scr_disp_blob = expand_parent_menu_tables(
+                buf, SCREEN_SETUP_OLD_VAL, SCREEN_SETUP_OLD_DISP,
+                [(SCREEN_SETUP_SUB_BG_KEY, xpan_mod.SCREEN_SETUP_XPAN_KEY, xpan_node_va,
+                  (0x05D3, 0, xpan_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0))],
+            )
+            new_scr_val_va = alloc_seg1_ro(scr_val_blob, "NEW_SCREEN_SETUP_VAL_XPAN")
+            new_scr_disp_va = alloc_seg1_ro(scr_disp_blob, "NEW_SCREEN_SETUP_DISP_XPAN")
+            base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x14, new_scr_val_va,
+                        expected=SCREEN_SETUP_OLD_VAL, desc="SCREEN_SETUP val_ptr (XPan)")
+            base.wr_u32(buf, SCREEN_SETUP_NODE_VA + 0x18, new_scr_disp_va,
+                        expected=SCREEN_SETUP_OLD_DISP, desc="SCREEN_SETUP disp_ptr (XPan)")
+
+        # seg0 XPan 4 钩子全部放入纯可执行 SEG0_CODE_CAVE (flags=R|X)
+        xpan_seg0_blob, xpan_seg0_patches, xpan_seg0_map = xpan_mod.build_seg0_xpan_stubs(seg0_cursor)
+        xpan_seg0_va = alloc_seg0_code(xpan_seg0_blob, "XPAN_SEG0_STUBS")
+        # seg2 XPan 遮幅钩子放入纯可执行 SEG1_TEXT_TAIL (flags=R|X，距 0x02792070 仅 -12.4 MB，单条 BL 直达)
+        xpan_seg2_blob, xpan_seg2_patches = xpan_mod.build_seg2_xpan_overlay_stub(seg1_text_tail_cursor)
+        xpan_seg2_va = alloc_seg1_text_tail(xpan_seg2_blob, "XPAN_SEG2_OVERLAY_STUB")
+        for va, old, new, desc in (*xpan_seg0_patches, *xpan_seg2_patches):
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+        xpan_info = {
+            "item_id": hex(x_item),
+            "nvram_main_off": hex(x_off),
+            "nvram_va": hex(xpan_mod.XPAN_NVRAM_VA),
+            "read_stub_va": hex(r_x_va),
+            "write_stub_va": hex(w_x_va),
+            "node_va": hex(xpan_node_va),
+            "seg0_stub_va": hex(xpan_seg0_va),
+            "seg0_stub_bytes": len(xpan_seg0_blob),
+            "seg2_stub_va": hex(xpan_seg2_va),
+            "seg2_stub_bytes": len(xpan_seg2_blob),
+            "entries": {k: hex(v) for k, v in xpan_seg0_map.items()},
+            "msg_ids": {k: hex(v) for k, v in xpan_msg_ids.items()},
+        }
+
+    # 实验性模块：AF 增能提速（0=关 / 1=开(全时BOOST)，挂载于「设置 → 电源管理」，无闪屏）
+    af_boost_info = None
+    if experimental_af_boost:
+        a_item = af_boost_mod.AF_BOOST_ITEM_ID
+        a_off = af_boost_mod.AF_BOOST_MAIN_OFF
+        assert conv_3level_setup_va is not None
+        base.wr_u32(buf, SEG0_CONV_INDEX_VA + a_item * 4, conv_3level_setup_va,
+                    expected=0, desc="Conv[0x04C] AF Speed Boost")
+        r_a_va, w_a_va = shared_nvram_entries["af_boost"]
+        base.wr_u32(buf, SEG0_NVRAM_READ_TBL + (a_item - 1) * 4, r_a_va,
+                    expected=SEG0_NVRAM_R_DEFAULT, desc="NV_R[0x04C] AF Speed Boost")
+        base.wr_u32(buf, SEG0_NVRAM_WRITE_TBL + (a_item - 1) * 4, w_a_va,
+                    expected=SEG0_NVRAM_W_DEFAULT, desc="NV_W[0x04C] AF Speed Boost")
+
+        af_val_blob = struct.pack("<6I", 1, 0, 0, 0, 0x7FFFFFFE, 0)
+        af_disp_blob = b"".join([
+            struct.pack("<12I", 0, af_boost_msg_ids["on"], af_boost_msg_ids["on_help"],  *([0] * 9)),
+            struct.pack("<12I", 0, MSG_FUJI_OFF,           af_boost_msg_ids["off_help"], *([0] * 9)),
+            struct.pack("<12I", *([0xFFFFFFFF] * 12)),
+        ])
+        af_val_va = alloc_seg1_ro(af_val_blob, "SUB_VAL_AF_BOOST_2LEVEL")
+        af_disp_va = alloc_seg1_ro(af_disp_blob, "DISP_AF_BOOST_2LEVEL")
+        af_node_va = alloc_seg1_ro(
+            clone_menu_node(af_boost_mod.POWER_MGMT_PERF_NODE_VA, a_item,
+                            af_val_va, af_disp_va, af_boost_mod.AF_BOOST_NODE_ID),
+            "NODE_AF_BOOST_POWER_MGMT",
+        )
+        pm_val_blob, pm_disp_blob = expand_parent_menu_tables(
+            buf, af_boost_mod.POWER_MGMT_OLD_VAL, af_boost_mod.POWER_MGMT_OLD_DISP,
+            [(af_boost_mod.POWER_MGMT_PERF_KEY, af_boost_mod.POWER_MGMT_AF_BOOST_KEY, af_node_va,
+              (0x05D5, 0, af_boost_msg_ids["title"], 0, 0, 0, 0, 0, 0, 0, 0, 0))],
+        )
+        new_pm_val_va = alloc_seg1_ro(pm_val_blob, "NEW_POWER_MGMT_VAL")
+        new_pm_disp_va = alloc_seg1_ro(pm_disp_blob, "NEW_POWER_MGMT_DISP")
+        base.wr_u32(buf, af_boost_mod.POWER_MGMT_NODE_VA + 0x14, new_pm_val_va,
+                    expected=af_boost_mod.POWER_MGMT_OLD_VAL, desc="POWER_MGMT val_ptr")
+        base.wr_u32(buf, af_boost_mod.POWER_MGMT_NODE_VA + 0x18, new_pm_disp_va,
+                    expected=af_boost_mod.POWER_MGMT_OLD_DISP, desc="POWER_MGMT disp_ptr")
+
+        # seg0 AF-Boost 钩子放入纯可执行 SEG0_CODE_CAVE (flags=R|X)，不挂 0x01A38D78 避免闪屏
+        af_seg0_blob, af_seg0_patches = af_boost_mod.build_seg0_af_boost_stub(seg0_cursor)
+        af_seg0_va = alloc_seg0_code(af_seg0_blob, "AF_BOOST_SEG0_STUB")
+        for va, old, new, desc in af_seg0_patches:
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+        af_boost_info = {
+            "item_id": hex(a_item),
+            "nvram_main_off": hex(a_off),
+            "nvram_va": hex(af_boost_mod.AF_BOOST_NVRAM_VA),
+            "read_stub_va": hex(r_a_va),
+            "write_stub_va": hex(w_a_va),
+            "node_va": hex(af_node_va),
+            "power_mgmt_val_va": hex(new_pm_val_va),
+            "power_mgmt_disp_va": hex(new_pm_disp_va),
+            "seg0_stub_va": hex(af_seg0_va),
+            "seg0_stub_bytes": len(af_seg0_blob),
+            "msg_ids": {k: hex(v) for k, v in af_boost_msg_ids.items()},
+        }
+
+    # 硬保护：不得侵入快启 Stage-B LZ77 空洞 0x00E78EC0
+    if seg0_cursor > 0x00E78EC0:
+        raise ValueError(f"SEG0_CODE_CAVE 越过快启 Stage-B 入口 0x00E78EC0: {seg0_cursor:#x}")
+
+    # 实验性模块：实体 AE-L 一键无线速传（支持与 --quick-movie 链式共存，100% 放入实锤 R|X 的 seg1.text 空洞）
+    ael_wlan_info = None
+    chained_ael_down: tuple[int, int] | None = None
+    chained_ael_up: tuple[int, int] | None = None
+    if ael_wlan_shortcut:
+        ael_probe_code, _ = ael_wlan.build_ael_wlan_stubs(SEG1_TEXT_TAIL_A_START)
+        ael_slot, ael_stub_va = pick_seg1_exec_slot(len(ael_probe_code))
+        ael_code, ael_patches = ael_wlan.build_ael_wlan_stubs(ael_stub_va)
+        commit_seg1_exec_slot(ael_slot, ael_code, "AEL_WLAN_SHORTCUT_STUBS")
+        for va, old, new, desc in ael_patches:
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+            if va == quick_movie.SHOOT_AEL_DOWN_VA:
+                chained_ael_down = (quick_movie.decode_branch_target(va, new), new)
+            elif va == quick_movie.SHOOT_AEL_UP_VA:
+                chained_ael_up = (quick_movie.decode_branch_target(va, new), new)
+        ael_wlan_info = {
+            "stub_va": hex(ael_stub_va),
+            "stub_cave": ael_slot,
+            "stub_size": len(ael_code),
+            "hooks": [hex(va) for va, _, _, _ in ael_patches],
+        }
+
+    # 实验性模块：静态拍照档组合快捷键一键录像（默认按住副 LCD 背光键 + AE-L，100% 放入实锤 R|X 的 seg1.text 空洞）
+    quick_movie_info = None
+    if quick_movie_shortcut:
+        qm_probe_code, _, _ = quick_movie.build_quick_movie_stubs(
+            SEG1_TEXT_TAIL_START,
+            mod_key=quick_movie_mod_key,
+            chained_down_entry=chained_ael_down[0] if chained_ael_down else None,
+            chained_down_expected=chained_ael_down[1] if chained_ael_down else None,
+            chained_up_entry=chained_ael_up[0] if chained_ael_up else None,
+            chained_up_expected=chained_ael_up[1] if chained_ael_up else None,
+        )
+        qm_slot, qm_stub_va = pick_seg1_exec_slot(len(qm_probe_code))
+        qm_code, qm_patches, _qm_labels = quick_movie.build_quick_movie_stubs(
+            qm_stub_va,
+            mod_key=quick_movie_mod_key,
+            chained_down_entry=chained_ael_down[0] if chained_ael_down else None,
+            chained_down_expected=chained_ael_down[1] if chained_ael_down else None,
+            chained_up_entry=chained_ael_up[0] if chained_ael_up else None,
+            chained_up_expected=chained_ael_up[1] if chained_ael_up else None,
+        )
+        commit_seg1_exec_slot(qm_slot, qm_code, "QUICK_MOVIE_SHORTCUT_STUBS")
+        # 强校验运行期 3 字节 RW 状态槽在镜像中保持全零（位于 SEG2_TAIL_CAVE 尾余 0x030DBB00，不占快启体积）
+        if any(buf[quick_movie.QM_STATE_VA : quick_movie.QM_STATE_VA + 4]):
+            raise ValueError(f"QUICK_MOVIE 运行期状态槽 {quick_movie.QM_STATE_VA:#x} 非全零，存在冲突！")
+        for va, old, new, desc in qm_patches:
+            base.wr_u32(buf, va, new, expected=old, desc=desc)
+        quick_movie_info = {
+            "stub_va": hex(qm_stub_va),
+            "stub_cave": qm_slot,
+            "stub_size": len(qm_code),
+            "mod_key": quick_movie_mod_key,
+            "mod_key_code": hex(quick_movie.resolve_mod_key(quick_movie_mod_key)),
+            "chained_with_ael_wlan": chained_ael_down is not None,
+            "state_va": hex(quick_movie.QM_STATE_VA),
+            "hooks": [hex(va) for va, _, _, _ in qm_patches],
+        }
+
     ffboot_out.parent.mkdir(parents=True, exist_ok=True)
     ffboot_out.write_bytes(buf)
 
@@ -2703,14 +3136,22 @@ def patch_ffboot_ultimate(
         "standby_seconds": standby_seconds,
         "experimental_top_lcd_film": top_lcd_info,
         "experimental_classic_lcd": classic_lcd_info,
+        "experimental_xpan": xpan_info,
+        "experimental_af_boost": af_boost_info,
+        "ael_wlan_shortcut": ael_wlan_info,
+        "quick_movie_shortcut": quick_movie_info,
         "distinct_effect_help": distinct_effect_help,
         "max_ico_id": hex(0xFF000000 | max_ico_id),
         "max_msg_id": hex(max_msg_id),
         "gvff_free_bytes": base.GVFF_CAVE_END - gvff_cursor,
         "entry2_free_bytes": ENTRY2_CAVE_END - entry2_cursor,
-        "seg0_code_free_bytes": SEG0_CODE_CAVE_END - seg0_cursor,
+        "seg0_code_free_bytes": 0x00E78EC0 - seg0_cursor,
+        "seg0_tail_free_bytes": top_lcd_classic.SEG0_TAIL_END - seg0_tail_cursor,
         "seg1_head_free_bytes": SEG1_HEAD_CAVE_END - seg1_head_cursor,
+        "seg1_text_tail_a_free_bytes": SEG1_TEXT_TAIL_A_END - seg1_text_tail_a_cursor,
+        "seg1_text_tail_free_bytes": SEG1_TEXT_TAIL_END - seg1_text_tail_cursor,
         "seg1_ro_free_bytes": SEG1_RO_CAVE_END - seg1_ro_cursor,
+        "seg2_tail_free_bytes": top_lcd_classic.SEG2_TAIL_END - seg2_tail_cursor,
         "stage_c": {
             "cce_item_id": hex(CCE_ITEM_ID),
             "ccfxb_item_id": hex(CCFXB_ITEM_ID),
@@ -2792,6 +3233,17 @@ def main() -> None:
                         help="配合 --experimental-classic-lcd 使用：vintage（默认，含副屏胶片槽动态切换）/ vintage-always / diag（S1诊断）")
     parser.add_argument("--distinct-effect-help", action="store_true",
                         help="修正色彩效果/彩色铬蓝三档帮助文字（默认关闭，单独对照）")
+    parser.add_argument("--experimental-xpan", action="store_true",
+                        help="实验性 XPan 65:24 宽画幅（屏幕设置原生 3 档开关：关 / 仅遮幅 / 65:24直出，默认关闭）")
+    parser.add_argument("--experimental-af-boost", action="store_true",
+                        help="实验性 AF 增能提速（电源管理原生 3 档开关：关 / 全时BOOST / 极速AF+100fps，默认关闭）")
+    parser.add_argument("--ael-wlan", action="store_true",
+                        help="将实体 AE-L 键改为拍摄/回放一键无确认开启无线通信快捷键（默认关闭）")
+    parser.add_argument("--quick-movie", action="store_true",
+                        help="实验性静态档组合快捷键一键录像（默认关闭；按住修饰键 + AE-L 切入临时电影态自动录像，停录自动回拍照）")
+    parser.add_argument("--quick-movie-mod", choices=tuple(quick_movie.MOD_KEY_PRESETS),
+                        default=quick_movie.DEFAULT_MOD_KEY,
+                        help="配合 --quick-movie 使用的修饰键：top-lcd（默认，机顶副 LCD 背光键 0x003F）/ cmd1-push / cmd2-push")
     args = parser.parse_args()
 
     use_cn = not args.en
@@ -2806,7 +3258,12 @@ def main() -> None:
                                 experimental_classic_lcd=args.experimental_classic_lcd,
                                 classic_lcd_mode=args.classic_lcd_mode,
                                 experimental_open_theme=args.experimental_open_theme,
-                                theme_package=args.theme_package, imaging_test=args.imaging_test)
+                                theme_package=args.theme_package, imaging_test=args.imaging_test,
+                                experimental_xpan=args.experimental_xpan,
+                                experimental_af_boost=args.experimental_af_boost,
+                                ael_wlan_shortcut=args.ael_wlan,
+                                quick_movie_shortcut=args.quick_movie,
+                                quick_movie_mod_key=args.quick_movie_mod)
     print("=======================================================================")
     film_count = 20 + len(info["experimental_films"])
     tone = "原厂整数档" if args.stock_tone else "0.5 档"
@@ -2822,6 +3279,14 @@ def main() -> None:
     if info['experimental_classic_lcd']:
         summary = {k: v for k, v in info['experimental_classic_lcd'].items() if k not in ('vintage_films', 'diag_glyphs')}
         print(f"  复古肩屏     {json.dumps(summary, ensure_ascii=False)}")
+    if info['experimental_xpan']:
+        print(f"  XPan 65:24   {json.dumps(info['experimental_xpan'], ensure_ascii=False)}")
+    if info['experimental_af_boost']:
+        print(f"  AF 增能提速  {json.dumps(info['experimental_af_boost'], ensure_ascii=False)}")
+    if info['ael_wlan_shortcut']:
+        print(f"  AE-L 无线热键 {json.dumps(info['ael_wlan_shortcut'], ensure_ascii=False)}")
+    if info['quick_movie_shortcut']:
+        print(f"  一键录像热键 {json.dumps(info['quick_movie_shortcut'], ensure_ascii=False)}")
     if args.distinct_effect_help:
         print("  效果说明     强 / 弱 / 关使用独立帮助文字")
     print(f"  输出镜像     : {args.output} ({info['output_size']:,} B)")

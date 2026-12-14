@@ -443,22 +443,206 @@ EXPOSURE_FONT_SPECS: tuple[tuple[str, int, tuple[str, ...]], ...] = (
         "0000",
         "0000",
     )),
+    # --- 底部电量微窗专用 8px 高清晰字模（'a'..'j' = 0..9, '%' = 百分号, '_' = 2px 间隙, 'm' = 8px '-', 'v'..'z' = 0..4 格 16×8 电池图标）---
+    ("a", 5, (
+        "01100",
+        "10010",
+        "10010",
+        "10010",
+        "10010",
+        "10010",
+        "01100",
+        "00000",
+    )),
+    ("b", 5, (
+        "00100",
+        "01100",
+        "00100",
+        "00100",
+        "00100",
+        "00100",
+        "01110",
+        "00000",
+    )),
+    ("c", 5, (
+        "01100",
+        "10010",
+        "00010",
+        "00100",
+        "01000",
+        "10000",
+        "11110",
+        "00000",
+    )),
+    ("d", 5, (
+        "11100",
+        "00010",
+        "00010",
+        "01100",
+        "00010",
+        "00010",
+        "11100",
+        "00000",
+    )),
+    ("e", 5, (
+        "00100",
+        "01100",
+        "10100",
+        "11110",
+        "00100",
+        "00100",
+        "00100",
+        "00000",
+    )),
+    ("f", 5, (
+        "11110",
+        "10000",
+        "11100",
+        "00010",
+        "00010",
+        "10010",
+        "01100",
+        "00000",
+    )),
+    ("g", 5, (
+        "01100",
+        "10000",
+        "11100",
+        "10010",
+        "10010",
+        "10010",
+        "01100",
+        "00000",
+    )),
+    ("h", 5, (
+        "11110",
+        "00010",
+        "00100",
+        "00100",
+        "01000",
+        "01000",
+        "01000",
+        "00000",
+    )),
+    ("i", 5, (
+        "01100",
+        "10010",
+        "10010",
+        "01100",
+        "10010",
+        "10010",
+        "01100",
+        "00000",
+    )),
+    ("j", 5, (
+        "01100",
+        "10010",
+        "10010",
+        "01110",
+        "00010",
+        "00100",
+        "01000",
+        "00000",
+    )),
+    ("%", 6, (
+        "110010",
+        "110100",
+        "000100",
+        "001000",
+        "010000",
+        "010110",
+        "100110",
+        "000000",
+    )),
+    ("m", 5, (
+        "00000",
+        "00000",
+        "00000",
+        "11110",
+        "00000",
+        "00000",
+        "00000",
+        "00000",
+    )),
+    ("_", 2, (
+        "00",
+        "00",
+        "00",
+        "00",
+        "00",
+        "00",
+        "00",
+        "00",
+    )),
+    # 5 档 16×8 电池图标：v=0格(低电), w=1格, x=2格, y=3格, z=4格(满电)
+    ("v", 16, (
+        "1111111111111110",
+        "1000000000000010",
+        "1000000000000011",
+        "1000000000000011",
+        "1000000000000011",
+        "1000000000000011",
+        "1000000000000010",
+        "1111111111111110",
+    )),
+    ("w", 16, (
+        "1111111111111110",
+        "1000000000000010",
+        "1011000000000011",
+        "1011000000000011",
+        "1011000000000011",
+        "1011000000000011",
+        "1000000000000010",
+        "1111111111111110",
+    )),
+    ("x", 16, (
+        "1111111111111110",
+        "1000000000000010",
+        "1011011000000011",
+        "1011011000000011",
+        "1011011000000011",
+        "1011011000000011",
+        "1000000000000010",
+        "1111111111111110",
+    )),
+    ("y", 16, (
+        "1111111111111110",
+        "1000000000000010",
+        "1011011011000011",
+        "1011011011000011",
+        "1011011011000011",
+        "1011011011000011",
+        "1000000000000010",
+        "1111111111111110",
+    )),
+    ("z", 16, (
+        "1111111111111110",
+        "1000000000000010",
+        "1011011011011011",
+        "1011011011011011",
+        "1011011011011011",
+        "1011011011011011",
+        "1000000000000010",
+        "1111111111111110",
+    )),
 )
 
 EXPOSURE_FONT_HEIGHT = 11
 EXPOSURE_CHAR_MAP: dict[str, tuple[int, int, bytes]] = {}
+EXPOSURE_CHAR_HEIGHT: dict[str, int] = {}
 for _idx, (_ch, _w, _rows) in enumerate(EXPOSURE_FONT_SPECS):
-    assert len(_rows) == EXPOSURE_FONT_HEIGHT and all(len(r) == _w for r in _rows)
-    _b = bytearray(EXPOSURE_FONT_HEIGHT)
+    _h = len(_rows)
+    _stride = (_w + 7) // 8
+    assert _h in (8, 11) and all(len(r) == _w for r in _rows)
+    _b = bytearray(_h * _stride)
     for _ry, _row in enumerate(_rows):
-        _byte = 0
         for _rx, _bit in enumerate(_row):
             if _bit == "1":
-                _byte |= 1 << (7 - _rx)
-        _b[_ry] = _byte
+                _b[_ry * _stride + (_rx >> 3)] |= 1 << (7 - (_rx & 7))
     EXPOSURE_CHAR_MAP[_ch] = (_idx, _w, bytes(_b))
+    EXPOSURE_CHAR_HEIGHT[_ch] = _h
 
-# Stage S3 统一曝光数据背三栏几何坐标（全 22 款严格对齐）
+# Stage S3 统一曝光数据背三栏与底部电量微窗几何坐标（全 24 款严格对齐）
 EXP_BAR_Y0 = 84
 EXP_BAR_Y1 = 114
 EXP_TEXT_Y = 98
@@ -466,6 +650,13 @@ EXP_TEXT_Y = 98
 EXP_BOX_SHUTTER = (5, 48)    # x=5..52, center=29
 EXP_BOX_APERTURE = (56, 28)  # x=56..83, center=70
 EXP_BOX_ISO = (87, 37)       # x=87..123, center=105
+# 底部齿孔带正中央「电量片边窗」（外框 x=37..90, y=116..127，左右各留 2 个对称 35mm 齿孔）
+BAT_WIN_X0 = 37
+BAT_WIN_Y0 = 116
+BAT_WIN_X1 = 91
+BAT_WIN_Y1 = 128
+BAT_BOX = (38, 52)           # 内部白区 x=38..89, w=52, center=64
+BAT_TEXT_Y = 118             # 8px 电池与百分比居中于 y=118..125（上下各留 1px 白边）
 
 
 class Canvas1bpp:
@@ -628,6 +819,9 @@ def _draw_exposure_data_bar(cv: Canvas1bpp) -> None:
     # 数值区竖分割线 (y=94..113)
     cv.vline(54, EXP_BAR_Y0 + 10, EXP_BAR_Y1, 1)
     cv.vline(85, EXP_BAR_Y0 + 10, EXP_BAR_Y1, 1)
+    # 底部 35mm 齿孔带正中央「电量片边窗」（纯白底 + 1px 黑框，左右对称保留各 2 个齿孔）
+    cv.fill_rect(BAT_WIN_X0, BAT_WIN_Y0, BAT_WIN_X1, BAT_WIN_Y1, 0)
+    cv.rect(BAT_WIN_X0, BAT_WIN_Y0, BAT_WIN_X1, BAT_WIN_Y1, 1, thick=1)
 
 
 def _draw_cinema_sprockets_sides(cv: Canvas1bpp, *, dark_bg: bool = False) -> None:
@@ -1121,13 +1315,42 @@ def format_iso_display(raw: str) -> str:
     return raw[:6]
 
 
+def format_battery_display(raw: str) -> str:
+    """将原厂 0x026A6BE0(33) 电池百分比字符串（如 ' 85%' / '100%'）转为 [电池图标]+'_'+迷你数字+'%'。"""
+    s = raw.lstrip(" ")
+    if not s:
+        return "v_mm%"
+    pct = 0
+    out_chars: list[str] = []
+    for ch in s[:4]:
+        if "0" <= ch <= "9":
+            pct = pct * 10 + (ord(ch) - ord("0"))
+            out_chars.append(chr(ord("a") + (ord(ch) - ord("0"))))
+        elif ch == "%":
+            out_chars.append("%")
+        else:
+            break
+    if pct <= 10:
+        ico = "v"
+    elif pct <= 30:
+        ico = "w"
+    elif pct <= 55:
+        ico = "x"
+    elif pct <= 80:
+        ico = "y"
+    else:
+        ico = "z"
+    return f"{ico}_{''.join(out_chars)}"
+
+
 def overlay_exposure_on_bitmap(
     bmp: bytes,
     raw_shutter: str,
     raw_aperture: str,
     raw_iso: str,
+    raw_battery: str = " 85%",
 ) -> bytes:
-    """按硬件合成器 0x00CE37F8 完全相同的覆盖规则，将实时快门/光圈/ISO 叠加到 128×128 1bpp 上。"""
+    """按硬件合成器 0x00CE37F8 完全相同的覆盖规则，将实时快门/光圈/ISO/电池电量叠加到 128×128 1bpp 上。"""
     out = bytearray(bmp)
 
     def blit_str(text: str, box_x: int, box_w: int, y0: int) -> None:
@@ -1136,22 +1359,25 @@ def overlay_exposure_on_bitmap(
         for ch in text:
             spec = EXPOSURE_CHAR_MAP.get(ch)
             if spec is None:
+                ch = " "
                 spec = EXPOSURE_CHAR_MAP[" "]
             _idx, gw, gbytes = spec
-            glyphs.append((gw, gbytes))
+            gh = EXPOSURE_CHAR_HEIGHT[ch]
+            glyphs.append((gw, gh, gbytes))
             total_w += gw
         cx = box_x + max(0, (box_w - total_w) // 2)
-        for gw, gbytes in glyphs:
-            for gy in range(EXPOSURE_FONT_HEIGHT):
+        for gw, gh, gbytes in glyphs:
+            stride = (gw + 7) // 8
+            for gy in range(gh):
                 py = y0 + gy
                 if not (0 <= py < 128):
                     continue
-                row_byte = gbytes[gy]
+                row_off = gy * stride
                 for gx in range(gw):
                     px = cx + gx
                     if not (0 <= px < 128):
                         continue
-                    bit = (row_byte >> (7 - gx)) & 1
+                    bit = (gbytes[row_off + (gx >> 3)] >> (7 - (gx & 7))) & 1
                     idx = py * 16 + (px >> 3)
                     mask = 1 << (7 - (px & 7))
                     if bit:
@@ -1163,6 +1389,7 @@ def overlay_exposure_on_bitmap(
     blit_str(format_shutter_display(raw_shutter), *EXP_BOX_SHUTTER, EXP_TEXT_Y)
     blit_str(format_aperture_display(raw_aperture), *EXP_BOX_APERTURE, EXP_TEXT_Y)
     blit_str(format_iso_display(raw_iso), *EXP_BOX_ISO, EXP_TEXT_Y)
+    blit_str(format_battery_display(raw_battery), *BAT_BOX, BAT_TEXT_Y)
     return bytes(out)
 
 

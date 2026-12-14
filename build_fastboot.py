@@ -415,24 +415,38 @@ def build_stage_b_stub(va: int, enable_lz: bool = True) -> tuple[bytes, int, int
 
 
 def lcd_exposure_span(target: bytes) -> tuple[int, int] | None:
-    """Locate the S3 exposure glyphs by descriptors, independent of film count.
+    """Locate the S3 exposure + battery glyphs by descriptors, independent of film count.
 
     A reconstructed DAT has zero padding here. On a warm SD start the matching
-    bytes need not be zero. Include all blank rows and the final space glyph.
+    bytes need not be zero. Include all blank rows and variable-height glyphs
+    (11px exposure glyphs + 8px battery digits/icons).
     """
-    from tools.classic_lcd_assets import EXPOSURE_FONT_HEIGHT, EXPOSURE_FONT_SPECS
+    from tools.classic_lcd_assets import EXPOSURE_FONT_SPECS
 
     start, limit = 0x010EC7B0, 0x010ECFE0  # S3 SEG0_TAIL, exclusive end
     count = len(EXPOSURE_FONT_SPECS)
-    stride = (EXPOSURE_FONT_HEIGHT + 3) & ~3
+    # 预计算每个字模的 (width, height, row_bytes, aligned_stride)
+    layouts: list[tuple[int, int, int, int]] = []
+    for _ch, width, rows in EXPOSURE_FONT_SPECS:
+        h = len(rows)
+        rb = (width + 7) // 8
+        stride = (rb * h + 3) & ~3
+        layouts.append((width, h, rb, stride))
+    total_data_len = sum(s for _, _, _, s in layouts[:-1]) + layouts[-1][2] * layouts[-1][1]
+
     for desc in range(start, limit - 8 * count + 1, 8):
         first = rd32(target, desc + 4)
-        end = first + (count - 1) * stride + EXPOSURE_FONT_HEIGHT
+        end = first + total_data_len
         if first < desc + count * 8 or first % 4 or end > limit:
             continue
-        if all(struct.unpack_from("<BBHI", target, desc + 8 * i)
-               == (width, EXPOSURE_FONT_HEIGHT, 0, first + stride * i)
-               for i, (_, width, _) in enumerate(EXPOSURE_FONT_SPECS)):
+        cur = first
+        matched = True
+        for i, (width, h, _rb, stride) in enumerate(layouts):
+            if struct.unpack_from("<BBHI", target, desc + 8 * i) != (width, h, 0, cur):
+                matched = False
+                break
+            cur += stride
+        if matched:
             return first, end
     return None
 

@@ -134,7 +134,7 @@ class ClassicLcdMachine:
         self.stop_at = RET
         self.setting_1da_value = 0
         self.bottom_slots: dict[int, int] = {5: 0x01, 6: 0x02, 7: 0x14, 8: 0x04}
-        self.exp_values: dict[int, str] = {2: "250", 3: "2.8", 4: "400"}
+        self.exp_values: dict[int, str] = {2: "250", 3: "2.8", 4: "400", 33: " 85%"}
         self.exp_queries: list[int] = []
         self.slot_queries: list[int] = []
         self.fallback_events: list[tuple[str, int, int, int]] = []
@@ -201,7 +201,7 @@ class ClassicLcdMachine:
             uc.reg_write(UC_ARM_REG_R0, val & 0xFFFFFFFF)
             uc.reg_write(UC_ARM_REG_R1, (val >> 32) & 0xFFFFFFFF)
         elif addr == EXP_FORMATTER:
-            assert r0 in (2, 3, 4), f"非法曝光格式化参数类型: {r0}"
+            assert r0 in (2, 3, 4, 33), f"非法曝光/电量格式化参数类型: {r0}"
             self.exp_queries.append(r0)
             raw_s = self.exp_values.get(r0, "").encode("ascii")[:31]
             uc.mem_write(EXP_FMT_BUF_VA, raw_s + b"\x00" * (32 - len(raw_s)))
@@ -239,7 +239,7 @@ class ClassicLcdMachine:
         commit: bool = False,
         bottom_slots: dict[int, int] | None = None,
         nvram_switch: int = 0,
-        exp_values: tuple[str, str, str] | None = None,
+        exp_values: tuple[str, ...] | None = None,
         preserve_state: bool = False,
     ) -> dict:
         """执行完整一帧肩屏分派（[queue_reset ->] 0x02713424 [-> queue_commit]）。"""
@@ -248,7 +248,8 @@ class ClassicLcdMachine:
         if bottom_slots is not None:
             self.bottom_slots = dict(bottom_slots)
         if exp_values is not None:
-            self.exp_values = {2: exp_values[0], 3: exp_values[1], 4: exp_values[2]}
+            bat = exp_values[3] if len(exp_values) >= 4 else " 85%"
+            self.exp_values = {2: exp_values[0], 3: exp_values[1], 4: exp_values[2], 33: bat}
         self.slot_queries.clear()
         self.exp_queries.clear()
         self.fallback_events.clear()
@@ -578,7 +579,7 @@ def verify(
         specs = classic.active_vintage_specs(film_count)
         expected_by_mode = {spec[1]: (slot_idx, spec) for slot_idx, spec in enumerate(specs)}
         fb_by_mode: dict[int, bytes] = {}
-        default_exp = ("250", "2.8", "400")
+        default_exp = ("250", "2.8", "400", " 85%")
 
         for ctx in range(0x21, 0x25):
             for mid in range(256):
@@ -592,8 +593,8 @@ def verify(
                     gid = classic.FIRST_CLASSIC_GLYPH + slot_idx
                     key = spec[2]
                     check("s3_vintage_dispatch",
-                          res["fallbacks"] == [] and res["enq_cnt"] == 4
-                          and res["item0"] == (gid, 0, 0) and res["exp_queries"] == [2, 3, 4]
+                          res["fallbacks"] == [] and res["enq_cnt"] == 5
+                          and res["item0"] == (gid, 0, 0) and res["exp_queries"] == [2, 3, 4, 33]
                           and res["last_tag"] == 0,
                           (ctx, mid, key, res))
                     if ctx == 0x21:
@@ -607,7 +608,7 @@ def verify(
                               (key, len(msgs), cmds[:3], cmds[-1:]))
                         exp_base_bmp = assets.render_vintage_film_bitmap(mid, film_count=film_count)
                         exp_full_bmp = assets.overlay_exposure_on_bitmap(exp_base_bmp, *default_exp)
-                        # 完整消费 4 条邮箱绘制指令（Slot 0 底图 + Slot 1 快门 + Slot 2 光圈 + Slot 3 ISO）
+                        # 完整消费 5 条邮箱绘制指令（底图 + 快门 + 光圈 + ISO + 电池图标与百分比）
                         fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
                         decomp_mem = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800))
                         check("s3_arm_lz77_exact", decomp_mem == exp_base_bmp, (key, mid))
@@ -620,7 +621,7 @@ def verify(
                                 exp = (exp_full_bmp[py * 16 + (px >> 3)] >> (7 - (px & 7))) & 1
                                 if grid[py][px] != exp:
                                     mismatches += 1
-                        check("s3_pixel_exact", heights == [128, 11, 11, 11] and mismatches == 0,
+                        check("s3_pixel_exact", heights == [128, 11, 11, 11, 8] and mismatches == 0,
                               (key, mid, heights, mismatches))
                         check("s3_spi_pack_and_invert",
                               spi_norm == fb
@@ -634,33 +635,34 @@ def verify(
                           res["fallbacks"] == [("photo", 0, 0, 0)] and res["enq_cnt"] == 0,
                           (ctx, mid, res))
 
-        # 2A-bis. 实时曝光三要素边界值全覆盖（高速/极高速/慢门/分秒长曝 G+Z/B 门/手动镜/Auto ISO/空串回退）
+        # 2A-bis. 实时曝光三要素 + 5 档电池电量边界值全覆盖（100%/81%/80%/55%/30%/10%/9%/0%/空串）
         exp_cases = [
-            (specs[-1][1], "4000",  "1.4", "160"),
-            (19,                             "32000", "2.0", "12800"),
-            (14,                             '30"',   "11",  "51200"),
-            (18,                             '2GZZ"', "---", "AUTO"),
-            (22,                             "BULB",  "8.0", "6400"),
-            (21,                             '1.3"',  "16",  "----"),
-            (0,                              "----",  "---", "----"),
-            (3,                              "",      "",    ""),
+            (specs[-1][1], "4000",  "1.4", "160",   "100%"),
+            (19,           "32000", "2.0", "12800", " 81%"),
+            (14,           '30"',   "11",  "51200", " 80%"),
+            (18,           '2GZZ"', "---", "AUTO",  " 55%"),
+            (22,           "BULB",  "8.0", "6400",  " 30%"),
+            (21,           '1.3"',  "16",  "----",  " 10%"),
+            (0,            "----",  "---", "----",  "  9%"),
+            (3,            "",      "",    "",      "  0%"),
+            (19,           "250",   "2.8", "400",   ""),
         ]
-        for mid, raw_ss, raw_ap, raw_iso in exp_cases:
+        for mid, raw_ss, raw_ap, raw_iso, raw_bat in exp_cases:
             r_exp = m_img.dispatch_frame(
-                mode=mid, context=0x21, commit=True, nvram_switch=0, exp_values=(raw_ss, raw_ap, raw_iso),
+                mode=mid, context=0x21, commit=True, nvram_switch=0, exp_values=(raw_ss, raw_ap, raw_iso, raw_bat),
             )
             fb_e, spi_e, h_e = m_img.render_mailbox_frame(r_exp["msgs"])
             grid_e = unpack_fb_to_logical(fb_e)
             ref_bmp = assets.overlay_exposure_on_bitmap(
-                assets.render_vintage_film_bitmap(mid, film_count=film_count), raw_ss, raw_ap, raw_iso,
+                assets.render_vintage_film_bitmap(mid, film_count=film_count), raw_ss, raw_ap, raw_iso, raw_bat,
             )
             mm = sum(
                 1 for py in range(128) for px in range(128)
                 if grid_e[py][px] != ((ref_bmp[py * 16 + (px >> 3)] >> (7 - (px & 7))) & 1)
             )
             check("s3_exposure_edge_cases",
-                  r_exp["enq_cnt"] == 4 and h_e == [128, 11, 11, 11] and mm == 0 and spi_e == fb_e,
-                  (mid, raw_ss, raw_ap, raw_iso, h_e, mm))
+                  r_exp["enq_cnt"] == 5 and h_e == [128, 11, 11, 11, 8] and mm == 0 and spi_e == fb_e,
+                  (mid, raw_ss, raw_ap, raw_iso, raw_bat, h_e, mm))
 
         # 2B. 严格确认 RA (MODE 22) 与 ACROS+R/Ye/G (15/16/17) 像素互异，且全 N 款互异
         check("s2_all_films_distinct",
@@ -688,7 +690,7 @@ def verify(
                           (mid, sw_val, r_tog))
                 else:
                     check("s3_always_ignores_switch",
-                          r_tog["fallbacks"] == [] and r_tog["enq_cnt"] == 4,
+                          r_tog["fallbacks"] == [] and r_tog["enq_cnt"] == 5,
                           (mid, sw_val, r_tog))
 
         if mode == "vintage":
@@ -713,10 +715,11 @@ def verify(
                     break
                 keys_found.append((k, sub))
                 pos_v += 8
+            idx_114 = next((i for i, (k, _) in enumerate(keys_found) if k == 0x114), -1)
             check("s3_screen_setup_menu_inserted",
-                  len(keys_found) >= 2 and keys_found[-2][0] == 0x110 and keys_found[-1][0] == 0x114,
+                  idx_114 >= 1 and keys_found[idx_114 - 1][0] == 0x110,
                   keys_found[-3:])
-            sw_node_va = keys_found[-1][1]
+            sw_node_va = keys_found[idx_114][1] if idx_114 >= 0 else keys_found[-1][1]
             sw_nw = struct.unpack_from("<8I", image, sw_node_va)
             check("s3_menu_node_valid",
                   sw_nw[1] == sw_iid and sw_nw[4] == SCREEN_SETUP_NODE_VA and sw_nw[7] == 0x388,
@@ -791,18 +794,19 @@ def verify(
         check("s3_cache_frame2_skip_decomp_and_commit",
               magic_still_there and len(f2["msgs"]) == 0 and f2["last_tag"] == nc_slot + 1,
               (magic_still_there, len(f2["msgs"]), f2["last_tag"]))
-        # 分别仅改快门 / 光圈 / ISO，均必须由原厂 0x0268F1BC 差分检测到并触发 34 条刷新！
+        # 分别仅改快门 / 光圈 / ISO / 电量，均必须由原厂 0x0268F1BC 差分检测到并触发 34 条刷新！
         for tag_name, new_exp in (
-            ("shutter_change", ("500", "2.8", "400")),
-            ("aperture_change", ("500", "1.4", "400")),
-            ("iso_change", ("500", "1.4", "1600")),
+            ("shutter_change", ("500", "2.8", "400", " 85%")),
+            ("aperture_change", ("500", "1.4", "400", " 85%")),
+            ("iso_change", ("500", "1.4", "1600", " 85%")),
+            ("battery_change", ("500", "1.4", "1600", " 84%")),
         ):
             f_ch = m_img.dispatch_frame(mode=19, context=0x21, commit=True, nvram_switch=0,
                                         exp_values=new_exp, preserve_state=True)
             check(f"s3_diff_{tag_name}", len(f_ch["msgs"]) == 34, (tag_name, len(f_ch["msgs"])))
         # 切换至 ACROS (MODE 14)：必须重新解压且触发 34 条邮箱重绘
         f3 = m_img.dispatch_frame(mode=14, context=0x21, commit=True, nvram_switch=0,
-                                  exp_values=("500", "1.4", "1600"), preserve_state=True)
+                                  exp_values=("500", "1.4", "1600", " 84%"), preserve_state=True)
         m_img.render_mailbox_frame(f3["msgs"])
         ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, film_count=film_count)
         check("s3_cache_frame3_switch_film",

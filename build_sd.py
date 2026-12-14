@@ -6,6 +6,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import patch_xh1_quick_movie as quick_movie
 from patch_xh1_ultimate import patch_ffboot_ultimate
 
 
@@ -32,6 +33,17 @@ def main() -> None:
     parser.add_argument("--distinct-effect-help", action="store_true", help="修正效果菜单三档重复帮助")
     parser.add_argument("--tone-main-menu-only", action="store_true",
                         help="仅在主菜单与 C1–C7 启用半档高光/阴影，Q 菜单保留原厂整数档（默认关闭，即全菜单含 Q 菜单同步启用 0.5 档）")
+    parser.add_argument("--experimental-xpan", action="store_true",
+                        help="构建 XPan 65:24 宽画幅实验包（屏幕设置 3 档开关：关 / 仅遮幅 / 65:24直出，默认关闭）")
+    parser.add_argument("--experimental-af-boost", action="store_true",
+                        help="构建 AF 增能提速实验包（电源管理 3 档开关：关 / 全时BOOST / 极速AF+100fps，默认关闭）")
+    parser.add_argument("--ael-wlan", action="store_true",
+                        help="将实体 AE-L 键改为拍摄/回放一键无确认开启无线通信快捷键（默认关闭）")
+    parser.add_argument("--quick-movie", action="store_true",
+                        help="实验性静态档组合快捷键一键录像（默认关闭；按住机顶副 LCD 背光键 + AE-L）")
+    parser.add_argument("--quick-movie-mod", choices=tuple(quick_movie.MOD_KEY_PRESETS),
+                        default=quick_movie.DEFAULT_MOD_KEY,
+                        help="配合 --quick-movie 使用的修饰键：top-lcd（默认）/ cmd1-push / cmd2-push")
     args = parser.parse_args()
     if args.compact_24:
         if args.all_films or args.ricoh or args.natural_color:
@@ -57,6 +69,10 @@ def main() -> None:
         default_out = "sd_top_lcd_film_experimental"
     if args.experimental_open_theme:
         default_out += "_open_theme"
+    if args.experimental_xpan:
+        default_out += "_xpan"
+    if args.experimental_af_boost:
+        default_out += "_af_boost"
     if args.distinct_effect_help:
         default_out = "sd_top_lcd_film_effect_help_experimental" if args.experimental_top_lcd_film else "sd_effect_help_test"
     if args.compact_24:
@@ -92,6 +108,11 @@ def main() -> None:
             experimental_open_theme=args.experimental_open_theme,
             theme_package=args.theme_package,
             imaging_test=args.imaging_test,
+            experimental_xpan=args.experimental_xpan,
+            experimental_af_boost=args.experimental_af_boost,
+            ael_wlan_shortcut=args.ael_wlan,
+            quick_movie_shortcut=args.quick_movie,
+            quick_movie_mod_key=args.quick_movie_mod,
         )
         shutil.copyfile(stock_sys, staging / "ffsys.bin")
         sys_digest = hashlib.sha256((staging / "ffsys.bin").read_bytes()).hexdigest()
@@ -116,6 +137,17 @@ def main() -> None:
         print(f"开放主题实验包：已嵌入 {args.theme_package}，离线构建，真机待测。")
     if args.distinct_effect_help:
         print("效果菜单使用强 / 弱 / 关独立说明。")
+    if args.experimental_xpan:
+        print("XPan 65:24 宽画幅已注入（设置 → 屏幕设置 → 65:24 宽幅 (XPan)：关 / 仅遮幅 / 65:24直出），离线仿真通过，真机待测。")
+    if args.experimental_af_boost:
+        print("AF 增能提速已注入（设置 → 电源管理 → AF 增能提速：关 / 开(全时BOOST)），离线仿真通过，真机待测。")
+    if args.ael_wlan:
+        print("已启用实体 AE-L 一键无确认开启无线通信快捷键（拍摄实时取景 + 回放看图，真机待测）。")
+    if args.quick_movie:
+        print(
+            f"已启用静态拍照组合快捷键一键录像（修饰键={args.quick_movie_mod} "
+            f"[{quick_movie.resolve_mod_key(args.quick_movie_mod):#06x}] + AE-L，离线验证版，真机待测）。"
+        )
 
 
 if __name__ == "__main__":

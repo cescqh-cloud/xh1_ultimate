@@ -40,9 +40,16 @@ def main():
     span = fast.lcd_exposure_span(target)
     assert span is not None, "Missing S3 font descriptors"
     lo, hi = span
-    for i, (ch, width, rows) in enumerate(lcd.assets.EXPOSURE_FONT_SPECS):
-        expected = bytes(int(row, 2) << (8 - width) for row in rows)
-        assert target[lo + 12*i:lo + 12*i + len(rows)] == expected, ch
+    cur = lo
+    for ch, width, rows in lcd.assets.EXPOSURE_FONT_SPECS:
+        rb = (width + 7) // 8
+        shift = rb * 8 - width
+        expected = b"".join(
+            (int(row, 2) << shift).to_bytes(rb, "big")
+            for row in rows
+        )
+        assert target[cur : cur + len(expected)] == expected, ch
+        cur += (len(expected) + 3) & ~3
     a, b, c, d = struct.unpack_from("<4I", mini, fast.TBL_PTRS_VA)
     stock = fast.unpack_pure_flash_215(args.dat)
     for fill in (0, 0xff, 0xa5):
