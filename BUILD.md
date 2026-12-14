@@ -1,6 +1,6 @@
 # X-H1 Ultimate 开发基底构建指南
 
-准备 Python 3.10 或更新版本。进入包含 `build_sd.py` 的构建工具目录。
+准备 Python 3.10 或更新版本。进入包含 `build_sd.py` 的构建工具目录。只想修改滤镜颜色，可先看[自定义滤镜教程](docs/CUSTOM_FILTERS.md)。
 
 1. 在 FujiMod Recovery 中加载 X-H1 2.15 官方 `FWUP0015.DAT`。把生成的原版 `ffboot.bin` 和 `ffsys.bin` 放到 `stock_sd` 目录。原版 `ffboot.bin` 大小为 51,232,768 字节，SHA-256 为 `fb00fe1ad3b76ed228fe949d2cf4479a9b6307ca7cbfd8829c6179cb28f063c0`。[X-H1 2.15 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-h1/) · [FujiMod Recovery](https://fujimod.com/recovery/)
 2. 把 GFX 50S 4.52 的 `GXUP0001.DAT` 放在 `build_sd.py` 旁。脚本会从这份固件提取 Classic Neg. 曲线和图标模板。[GFX 50S 4.52 固件](https://www.fujifilm-x.com/global/support/download/firmware/cameras/gfx-50s/)
@@ -10,9 +10,7 @@
 
 `--compact-24` 自动开启影像增强。以下命令生成与 v1.1.6 相同配置的完整包和手柄兼容快启包。原厂输入准备好后，在仓库根目录执行。
 
-
-
-按 BUILD.md 的开头准备原厂输入。24 款专用参数为 `--compact-24`，自动开启影像增强。以下路径为示例，输出目录须尚未存在。使用 Python 3.10 或更新版本，仿真测试需安装 unicorn 并启用断言。
+以下路径为示例。仿真测试需安装 `unicorn` 并启用断言。
 
 ```sh
 python build_sd.py --stock-sd stock_sd --gfx-dat GXUP0001.DAT --out sd24 --compact-24 --experimental-classic-lcd --distinct-effect-help
@@ -102,4 +100,5 @@ v1.1.4 固件包同时启用照片肩屏标识与逐档帮助。`--experimental-
 
 `ffsys.bin` 沿用原件，2,048 字节，SHA-256 `d9fc088f618e529dc8a69417762a9a35b6df3f3d844ef26e3ee01a10287eb693`。
 
-离线回归和受控 AA 检查命令见 [README](README.md#运行离线验收)，本版结果及图片见 [v1.1.4 研究](docs/research/v1.1.4/README.md)。**离线通过，真机待测。** WA/AA 成像旁路、当前效果值的重启恢复和 X-H1 启动提速未由本版修复。
+历史离线回归和受控 AA 检查命令见[旧版验收文档](https://github.com/cescqh-cloud/xh1_ultimate/blob/2580c8fd240ef03c85cb735d6cb7c61d325de004/README.md#运行离线验收)，本版结果及图片见 [v1.1.4 研究](docs/research/v1.1.4/README.md)。**离线通过，真机待测。** WA/AA 成像旁路、当前效果值的重启恢复和 X-H1 启动提速未由本版修复。
+
