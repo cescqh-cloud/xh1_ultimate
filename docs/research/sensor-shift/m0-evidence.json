@@ -1,0 +1,319 @@
+{
+  "schema_version": 1,
+  "generated_utc_date": "2026-12-16",
+  "scope": "M0 read-only static reverse engineering of FUJIFILM X-H1 firmware 2.15 IBIS/BIS subsystem",
+  "decision": {
+    "active_displacement": "BLOCKED",
+    "confidence": "high",
+    "reason": "Static image proves named BIS diagnostics and plumbing but no safe control entry, units, limits, feedback, exposure synchronization, recenter, or recovery semantics.",
+    "camera_contacted": false,
+    "body_flash_written": false,
+    "mechanical_limits_bypassed": false,
+    "om3_parameters_copied": false
+  },
+  "artifacts": [
+    {
+      "role": "official_update_package",
+      "path": "C:/Users/cescq/AppData/Local/Temp/FWUP0015.DAT",
+      "size_bytes": 54407600,
+      "sha256": "98187635e5b3e8356fbd9ad91d2d9b45863f2b451d8ce04f3a418d06e99646d0"
+    },
+    {
+      "role": "unpacked_pure_flash_image",
+      "path": "C:/Users/cescq/AppData/Local/Temp/xh1_pure.bin",
+      "size_bytes": 51232768,
+      "sha256": "39043b6c34a90cfb8d6a678557466549b930c7519889c64ba12d348abe87abd6",
+      "provenance": "Generated from official FWUP0015.DAT by repository build_fastboot.py unpack_pure_flash_215(); not proven byte-identical to BUILD.md FujiMod Recovery ffboot.bin."
+    },
+    {
+      "role": "build_doc_original_boot_reference",
+      "path": "BUILD.md",
+      "size_bytes": null,
+      "sha256": "fb00fe1ad3b76ed228fe949d2cf4479a9b6307ca7cbfd8829c6179cb28f063c0",
+      "note": "Expected SHA-256 of 51,232,768-byte FujiMod Recovery original ffboot.bin recorded in BUILD.md."
+    },
+    {
+      "role": "local_non_authoritative_ffboot",
+      "path": "C:/Users/cescq/Documents/xwechat_files/cesc408130863_00ee/msg/file/2026-12/ffboot.bin",
+      "size_bytes": 196608,
+      "sha256": "90324ba84e256b783a99e054a97ccdcdf8846dde8b502b969a030975057971bd",
+      "note": "Vector reset 0x24000; not the 51 MB original and not used as authoritative evidence."
+    }
+  ],
+  "address_model": {
+    "file_offset_equals_va": true,
+    "confidence": "high",
+    "validation": [
+      {
+        "offset": "0x00d24c04",
+        "bytes": "06 00 a0 e1",
+        "disassembly": "mov r0, r6",
+        "source": "FujiMod xh1 2.15 catalog code_check anchor"
+      },
+      {
+        "offset": "0x00c13aec",
+        "bytes": "7c 0d 06 e3 f1 00 40 e3",
+        "disassembly": "movw r0,#0x6d7c; movt r0,#0xf1",
+        "source": "FujiMod xh1 2.15 catalog code_check anchor"
+      }
+    ],
+    "anchors_validated": "6/6",
+    "segments": [
+      {"name": "loader", "start": "0x00000000", "end_exclusive": "0x00040000"},
+      {"name": "seg0", "start": "0x00b51000", "end_exclusive": "0x010ed000"},
+      {"name": "seg1", "start": "0x0156d000", "end_exclusive": "0x01d03000"},
+      {"name": "seg2", "start": "0x02658000", "end_exclusive": "0x030dc000"}
+    ]
+  },
+  "dat_segment_table": [
+    {"sid": 0, "dest": "0x40000", "len": "0x1bb00", "flash": "0x60000", "alloc": "0x20000", "comp": 0},
+    {"sid": 1, "dest": "0x1e0000", "len": "0x433af8", "flash": "0x1570000", "alloc": "0x440000", "comp": 0},
+    {"sid": 2, "dest": "0x6f0000", "len": "0x90330", "flash": "0x1b30000", "alloc": "0xa0000", "comp": 0},
+    {"sid": 3, "dest": "0x950400", "len": "0x392c0", "flash": "0x130000", "alloc": "0x40000", "comp": 0},
+    {"sid": 4, "dest": "0xa50400", "len": "0x392c0", "flash": "0x1b0000", "alloc": "0x40000", "comp": 0},
+    {"sid": 5, "dest": "0xb51000", "len": "0x59c000", "flash": "0x230000", "alloc": "0x2a0000", "comp": 1},
+    {"sid": 6, "dest": "0x156d000", "len": "0x796000", "flash": "0x4d0000", "alloc": "0x430000", "comp": 1},
+    {"sid": 7, "dest": "0", "len": "0x796000", "flash": "0x900000", "alloc": "0xa90000", "comp": 0, "special_unpack_target": "0x2658000"}
+  ],
+  "pure_image_segment_hashes": [
+    {"start": "0x00000000", "size_bytes": 262144, "sha256": "2f6276a812fa218f51f0f5b2ab5d73d8afbdcb6724b4517242877116ba0acd44"},
+    {"start": "0x001e0000", "size_bytes": 400120, "sha256": "bcb1a3a8e4d53cb8980ef293c4d7207336c9cbb4cd1989997ac973aa1ceb9b54"},
+    {"start": "0x006f0000", "size_bytes": 590640, "sha256": "6a36069108e76d2c549218ab57f6623967b7529338b02d9c52e0f2634783590d"},
+    {"start": "0x00950400", "size_bytes": 234176, "sha256": "e83d68ad18d4dd7ee6026754a1b89c99782dc69da3d194a2d02dc15f42f9b422"},
+    {"start": "0x00a50400", "size_bytes": 234176, "sha256": "7e324b3a7354d9e89b4b5cefa93a6784ab908d44119b9b9f862f7e86375d81e4"},
+    {"start": "0x00b51000", "size_bytes": 5881856, "sha256": "7848952fb582d2b72b2ee74e5451f650baf8f2f58a52e158963a179e4313cdaa"},
+    {"start": "0x0156d000", "size_bytes": 7954432, "sha256": "b810f24f16856b7e11ed0d387af100a89cd49a63b63d7c508be129a546feb851"},
+    {"start": "0x02658000", "size_bytes": 7954432, "sha256": "878e7b302a80964cce0651b0ca384f9e2280b74e057566371abcb43360f3600e"}
+  ],
+  "bis_strings": [
+    {"string": "UI_ERR_BIS_COMMUNICATION_ERROR", "offset": "0xe8e288"},
+    {"string": "UI_ERR_BIS_CONTROL_ERROR", "offset": "0xe8e2a8"},
+    {"string": "BIS_POWER_ON", "offset": "0xe8f5c4"},
+    {"string": "BIS_POWER_OFF", "offset": "0xe8f5d4"},
+    {"string": "UI_EXE_SYS_BIS_CONTROL", "offset": "0xe9e124"},
+    {"string": "TSK_IMGSTABI", "offset": "0xeae624"},
+    {"string": "TSK_BISCOM", "offset": "0xeae8c8"},
+    {"string": "TSK_BISW", "offset": "0xeae8d4"},
+    {"string": "ERR_BIS_COMMUNICATION_ERROR", "offset": "0xebf964"},
+    {"string": "ERR_BIS_CONTROL_ERROR", "offset": "0xebf980"},
+    {"string": "UI_LIBAPI_SYS_BIS_CONTROL", "offset": "0xec4ca0"},
+    {"string": "UI_EVTID_SYS_BIS_CONTROL", "offset": "0xef3d90"},
+    {"string": "A_SYS_BIS_CONTROL", "offset": "0xf02d1c"},
+    {"string": "$INFO_REC boBisErr", "offset": "0xf07711"},
+    {"string": "$INFO_REC boBisCommunicationErr", "offset": "0xf07731"},
+    {"string": "biscom", "offset": "0xf09bf8"},
+    {"string": "biswatch", "offset": "0xf09c00"},
+    {"string": "IMGSTB_S", "offset": "0xf09c0c"},
+    {"string": "IMGSTB_E", "offset": "0xf09c18"},
+    {"string": "IBW_S", "offset": "0xf09be0"},
+    {"string": "IBWAIT", "offset": "0xf09be8"},
+    {"string": "IBW_E", "offset": "0xf09bf0"},
+    {"string": "RECCONT: IMGSTABI_OS_ERROR", "offset": "0xf0a2f8"},
+    {"string": "BIS_BO_S", "offset": "0xf0bc2c"},
+    {"string": "BIS_BO_E", "offset": "0xf0bc38"},
+    {"string": "biscomtsk fail", "offset": "0xe791ec"},
+    {"string": "biscom fail", "offset": "0x10dd7a0"},
+    {"string": "biscom error", "offset": "0x10dd7e0"},
+    {"string": "sys_bis_reset()", "offset": "0x1b25ee4"},
+    {"string": "BCOM", "offset": "0x1bbbe74"},
+    {"string": "BISW", "offset": "0x1bbbe80"},
+    {"string": "fSta_S", "offset": "0x987aa8"},
+    {"string": "fSta_E", "offset": "0x987ab0"},
+    {"string": "fEnd_S", "offset": "0x987ab8"}
+  ],
+  "xref_method": {
+    "primary": "generated enum-dispatch switch stubs using MOVW/MOVT into r0 and branch to common epilogue",
+    "direct_aligned_u32_pointer_hits": 0,
+    "valid_pc_relative_literal_hits": 0,
+    "confirmed_direct_table_pointer": {
+      "offset": "0x10d5c54",
+      "target": "0xf02d1c",
+      "target_name": "A_SYS_BIS_CONTROL",
+      "bytes": "1c2df000 302df000 442df000 582df000"
+    },
+    "confidence": "high"
+  },
+  "code_vectors": [
+    {
+      "id": "ui_err_bis_communication",
+      "offset": "0xb6c548",
+      "bytes": "88020ee3 e80040e3 090100ea",
+      "disassembly": "movw r0,#0xe288; movt r0,#0xe8; b 0xb6c97c",
+      "string": "UI_ERR_BIS_COMMUNICATION_ERROR",
+      "dispatcher": "0xb6c02c",
+      "selector": "0x1c",
+      "selector_compare_offset": "0xb6c11c",
+      "confidence": "high"
+    },
+    {
+      "id": "ui_err_bis_control",
+      "offset": "0xb6c554",
+      "bytes": "a8020ee3 e80040e3 060100ea",
+      "string": "UI_ERR_BIS_CONTROL_ERROR",
+      "dispatcher": "0xb6c02c",
+      "selector": "0x1d",
+      "selector_compare_offset": "0xb6c124",
+      "confidence": "high"
+    },
+    {
+      "id": "bis_power_on",
+      "offset": "0xb6f4ec",
+      "bytes": "c4050fe3 e80040e3 5e0300ea",
+      "string": "BIS_POWER_ON",
+      "dispatcher": "0xb6cf80",
+      "selector": "0x4023",
+      "selector_compare_offset": "0xb6dae0",
+      "confidence": "high"
+    },
+    {
+      "id": "bis_power_off",
+      "offset": "0xb6f4f8",
+      "bytes": "d4050fe3 e80040e3 5b0300ea",
+      "string": "BIS_POWER_OFF",
+      "dispatcher": "0xb6cf80",
+      "selector": "0x4024",
+      "selector_compare_offset": "0xb6daec",
+      "confidence": "high"
+    },
+    {
+      "id": "ui_exe_sys_bis_control",
+      "offset": "0xb7ca30",
+      "bytes": "24010ee3 e90040e3 9b0800ea",
+      "string": "UI_EXE_SYS_BIS_CONTROL",
+      "dispatcher": "0xb7ab1c",
+      "selector": "0x1a",
+      "selector_compare_offset": "0xb7abfc",
+      "confidence": "high"
+    },
+    {
+      "id": "tsk_imgstabi",
+      "offset": "0xb889f8",
+      "bytes": "24060ee3 ea0040e3 d00000ea",
+      "string": "TSK_IMGSTABI",
+      "dispatcher": "0xb881b0",
+      "selector": "0x4d",
+      "confidence": "high"
+    },
+    {
+      "id": "tsk_biscom",
+      "offset": "0xb88c20",
+      "bytes": "c8080ee3 ea0040e3 460000ea",
+      "string": "TSK_BISCOM",
+      "dispatcher": "0xb881b0",
+      "selector": "0x7b",
+      "confidence": "high"
+    },
+    {
+      "id": "tsk_bisw",
+      "offset": "0xb88c2c",
+      "bytes": "d4080ee3 ea0040e3 430000ea",
+      "string": "TSK_BISW",
+      "dispatcher": "0xb881b0",
+      "selector": "0x7c",
+      "confidence": "high"
+    },
+    {
+      "id": "err_bis_communication",
+      "offset": "0xb92908",
+      "bytes": "64090fe3 eb0040e3 040000ea",
+      "string": "ERR_BIS_COMMUNICATION_ERROR",
+      "dispatcher": "0xb92354",
+      "selector": "0x903a",
+      "confidence": "high"
+    },
+    {
+      "id": "err_bis_control",
+      "offset": "0xb92914",
+      "bytes": "80090fe3 eb0040e3 010000ea",
+      "string": "ERR_BIS_CONTROL_ERROR",
+      "dispatcher": "0xb92354",
+      "selector": "0x903b",
+      "confidence": "high"
+    },
+    {
+      "id": "ui_libapi_sys_bis_control",
+      "offset": "0xb96e68",
+      "bytes": "a00c04e3 ec0040e3 010000ea",
+      "string": "UI_LIBAPI_SYS_BIS_CONTROL",
+      "selector": "0x21",
+      "confidence": "high"
+    },
+    {
+      "id": "ui_evt_id_sys_bis_control",
+      "offset": "0xbc8748",
+      "bytes": "900d03e3 ef0040e3 8a0100ea",
+      "string": "UI_EVTID_SYS_BIS_CONTROL",
+      "selector": "0x01200000",
+      "confidence": "high"
+    }
+  ],
+  "callers": [
+    {
+      "caller": "0xc17fe4",
+      "calls": ["0xb6cf80", "0xb93790", "0xb92354", "0xbc8d8c"],
+      "interpretation": "Diagnostic/error label resolution path; not actuator control.",
+      "confidence": "medium"
+    },
+    {
+      "caller": "0xc15704",
+      "calls": ["0xb7ab1c", "0xc4d994"],
+      "details": "Passes r0=0xef4d74, r1=0xf02e90, r2=BIS action string.",
+      "interpretation": "UI event/message formatting.",
+      "confidence": "medium"
+    },
+    {
+      "caller": "0x2668690",
+      "calls": ["0xb881b0"],
+      "details": "Reads 0x12182b8 + 0xca5c and formats status/display result.",
+      "interpretation": "Name/status presentation; not proof of BIS task logic.",
+      "confidence": "medium"
+    },
+    {
+      "callers": ["0x16ad9a4", "0x16ad9c4"],
+      "details": "Format event arguments from fields at 0x1377208.",
+      "interpretation": "Event formatting.",
+      "confidence": "medium"
+    }
+  ],
+  "candidate_not_proven": [
+    {
+      "id": "word_tables_950400_a50400",
+      "offsets": ["0x950400", "0xa50400"],
+      "first_entries": ["0x96777c", "0x978d00", "0x966e40", "0x967004", "0x966ec4", "0xa6777c", "0xa78d00", "0xa66e40"],
+      "notes": "0x96777c writes 0x9bfe20/0x9bfe21, 0x9bfe18, 0x9bfe1c; constructs {0x30,0x58}; calls 0xd37bc8; registers response descriptor; string 'media' at 0x987a64. More likely generic serial/SIF infrastructure; not proven BIS.",
+      "confidence": "low"
+    }
+  ],
+  "negative_evidence": [
+    {
+      "claim": "No reliable evidence for legal position-control API, command payload, response parsing, axis order, units, origin, center value, mechanical or software limits, exposure synchronization, exposure-time feedback, recenter, recovery, calibration, or NVRAM semantics.",
+      "confidence": "high"
+    },
+    {
+      "claim": "IBW_S/IBWAIT/IBW_E, BIS_BO_S/BIS_BO_E, and fSta_S/fSta_E/fEnd_S have no aligned u32 pointer, PC-relative literal load, or MOVW/MOVT code reference found in executable segments.",
+      "confidence": "medium",
+      "caveat": "Absence of found references is not proof of absence of function."
+    }
+  ],
+  "om3_non_transfer": {
+    "confidence": "high",
+    "checks": [
+      {"item": "OM-3 optical-check code address range", "range": "0x61860775..0x61860793", "result": "absent bytewise in xh1_pure.bin"},
+      {"item": "OM-3 handler numeric sequence", "range": "0x1133f..0x1135b", "result": "incidental ascending numeric sequence at 0x10a662c..0x10a669c with no BIS association"},
+      {"item": "OM-3 center value", "value": "12500 / 0x30d4", "result": "occurs elsewhere without BIS xref or semantic link"},
+      {"item": "OM-3 factory offsets", "values": ["3000 / 0xbb8", "4500 / 0x1194"], "result": "occur elsewhere without BIS xref or semantic link"}
+    ],
+    "decision": "Do not transplant any OM-3 controller address, packet, center, displacement, delay, status interpretation, or recovery value to X-H1."
+  },
+  "safety": {
+    "camera_connected": false,
+    "ibis_driven": false,
+    "body_flash_written": false,
+    "ibis_mcu_firmware_modified": false,
+    "calibration_or_nvram_modified": false,
+    "mechanical_endpoint_sweep": false,
+    "limits_bypassed": false,
+    "real_optical_coverage_measured": false,
+    "format_expansion_claim": "NO EVIDENCE"
+  }
+}
