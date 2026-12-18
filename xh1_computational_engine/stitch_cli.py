@@ -9,13 +9,13 @@ from pathlib import Path
 
 from .stitch import (
     StitchInputError,
+    _measured_placements,
     alpha_composite,
     find_max_crop,
     load_session,
     read_frame,
     save_frame,
     save_mask,
-    stitch_group,
     validate_offset_measurements,
 )
 
@@ -46,24 +46,20 @@ def main(argv: list[str] | None = None) -> int:
         offsets = session["offsets"]
         if args.check_offsets:
             measurements = validate_offset_measurements(frames, offsets)
-            image, report = stitch_group(
-                frames, offsets=offsets, aspect=session["aspect"], check_offsets=True
-            )
+            offsets = _measured_placements(offsets, measurements)
         else:
-            crop = find_max_crop(offsets, frames[0].shape[1], frames[0].shape[0], session["aspect"])
-            image, coverage, report = alpha_composite(frames, offsets, crop)
             measurements = [(0.0, 0.0, 1.0)]  # sidecar offsets are unverified
+        crop = find_max_crop(offsets, frames[0].shape[1], frames[0].shape[0], session["aspect"])
+        image, coverage, report = alpha_composite(frames, offsets, crop)
         report["sidecar"] = {
             "path": str(args.sidecar),
             "aspect": list(session["aspect"]),
             "offsets_verified": args.check_offsets,
         }
         report["registration"] = [list(item) for item in measurements]
-        report["coverage_pixels"] = int(image.shape[0] * image.shape[1])
+        report["coverage_pixels"] = int(coverage.sum())
         save_frame(str(args.out), image)
         if args.mask:
-            crop = tuple(report["output"]["crop"])
-            _, coverage, _ = alpha_composite(frames, offsets, crop)
             save_mask(str(args.mask), coverage)
         if args.report:
             args.report.write_text(

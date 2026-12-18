@@ -14,8 +14,9 @@ from xh1_computational_engine.stitch import (
 
 def _frames():
     rng = np.random.default_rng(31)
-    reference = rng.random((80, 120, 3), dtype=np.float32)
-    return [np.roll(reference, (0, shift), axis=(0, 1)) for shift in (-35, 0, 35)]
+    # Each input samples real overlap from the same larger texture.
+    scene = rng.random((80, 190, 3), dtype=np.float32)
+    return [scene[:, x:x+120].copy() for x in (0, 35, 70)]
 
 
 def test_alpha_composite_preserves_real_coverage_and_bandwidth(tmp_path):

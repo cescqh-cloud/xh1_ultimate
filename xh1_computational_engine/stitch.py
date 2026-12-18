@@ -38,94 +38,212 @@ def _gray(frame: np.ndarray) -> np.ndarray:
     return frame
 
 
+def _coarse_shift(reference: np.ndarray, image: np.ndarray) -> tuple[float, float]:
+    """Estimate a non-circular offset and reject competing correlation peaks."""
+    height, width = reference.shape
+    shape = (2 * height, 2 * width)
+    spectra = []
+    for plane in (reference, image):
+        detail = plane - cv2.GaussianBlur(plane, (0, 0), 2.0)
+        if not float(detail.std()) > 1e-6:
+            raise StitchInputError("Frames have no registrable texture")
+        spectrum = np.fft.rfft2(detail, s=shape, axes=(0, 1))
+        auto = np.fft.irfft2(np.abs(spectrum) ** 2, s=shape, axes=(0, 1))
+        auto = np.fft.fftshift(auto) / auto[0, 0]
+        auto[height-5:height+6, width-5:width+6] = 0
+        if float(auto.max()) >= 0.78:
+            raise StitchInputError("Periodic texture makes the registration ambiguous")
+        spectra.append(spectrum)
+    cross = spectra[0] * spectra[1].conj()
+    magnitude = np.abs(cross)
+    cross /= magnitude + max(1e-12, 0.1 * float(np.median(magnitude)))
+    response = np.fft.fftshift(np.fft.irfft2(cross, s=shape, axes=(0, 1)))
+    y, x = np.unravel_index(response.argmax(), response.shape)
+    peak = float(response[y, x])
+    rms = float(response.std())
+    response[max(0, y-3):y+4, max(0, x-3):x+4] = 0
+    runner_up = max(1e-12, float(response.max()))
+    if not (peak >= 10 * rms and peak >= 1.55 * runner_up):
+        raise StitchInputError("Registration peak is ambiguous or too weak")
+    return float(x - width), float(y - height)
+
+
+def _refine_shift(
+    reference: np.ndarray, image: np.ndarray, offset: tuple[float, float],
+) -> tuple[float, float, float]:
+    """Refine translation in a distributed grid and check for spatial drift."""
+    height, width = reference.shape
+    radius = 3
+    dx, dy = map(round, offset)
+    sw, sh = width - abs(dx) - 2 * radius, height - abs(dy) - 2 * radius
+    columns = 4 if sw >= 48 else 3
+    side = min(sw // columns, sh // 3, 96)
+    if side < 12:
+        raise StitchInputError("Insufficient overlap for local registration")
+    x0, y0 = max(dx, 0) + radius, max(dy, 0) + radius
+    xs = np.linspace(x0, x0 + sw - side, columns, dtype=int)
+    ys = np.linspace(y0, y0 + sh - side, 3, dtype=int)
+    shifts, sites, scores = [], [], []
+
+    def vertex(previous, peak, following):
+        curvature = 2.0 * peak - previous - following
+        return 0.5 * (following - previous) / curvature if curvature > 1e-8 else 0.0
+
+    for y in ys:
+        for x in xs:
+            tile = reference[y:y+side, x:x+side]
+            if float(tile.std()) <= 1e-5:
+                continue
+            rx, ry = x - dx - radius, y - dy - radius
+            region = image[ry:ry+side+2*radius, rx:rx+side+2*radius]
+            correlation = cv2.matchTemplate(region, tile, cv2.TM_CCOEFF_NORMED)
+            iy, ix = np.unravel_index(correlation.argmax(), correlation.shape)
+            peak = float(correlation[iy, ix])
+            if ix in (0, 2*radius) or iy in (0, 2*radius) or peak < 0.72:
+                continue
+            sx = ix + vertex(correlation[iy, ix-1], peak, correlation[iy, ix+1])
+            sy = iy + vertex(correlation[iy-1, ix], peak, correlation[iy+1, ix])
+            shifts.append((dx + radius - sx, dy + radius - sy))
+            sites.append((x / width, y / height, 1.0))
+            scores.append(peak)
+
+    if len(shifts) < math.ceil(columns * 3 * 0.75):
+        raise StitchInputError("Too few matching texture regions for translation")
+    estimates = np.asarray(shifts)
+    center = np.median(estimates, axis=0)
+    residual = np.linalg.norm(estimates - center, axis=1)
+    grid = np.asarray(sites)
+    trend = grid @ np.linalg.lstsq(grid, estimates, rcond=None)[0]
+    if float(residual.max()) > 0.95 or np.linalg.norm(np.ptp(trend, axis=0)) > 1.15:
+        raise StitchInputError("Translation-only model rejected: rotation or parallax")
+    return float(center[0]), float(center[1]), float(np.median(scores))
+
+
 def align_shift(
     reference: np.ndarray,
     image: np.ndarray,
     *,
-    search_radius: int = 64,
+    search_radius: int | None = None,
     min_confidence: float = 0.8,
 ) -> tuple[float, float, float]:
-    """Return ``(dx, dy, confidence)`` placing ``image`` in reference coordinates.
+    """Place image in reference coordinates using coarse and local registration.
 
-    A near-zero phase-correlation peak is treated as duplicate input: it cannot
-    demonstrate a second sampled field position.
+    Confidence is the median local normalized correlation. The optional radius
+    applies to the estimate on each axis at native resolution.
     """
-    reference = _gray(reference)
-    image = _gray(image)
-    if reference.shape != image.shape:
+    ref, cur = (_gray(frame).astype(np.float32, copy=False) for frame in (reference, image))
+    if ref.shape != cur.shape:
         raise StitchInputError("Frame dimensions differ")
-    if min(reference.shape) < 64:
+    if ref.ndim != 2 or min(ref.shape) < 64:
         raise StitchInputError("Frames are too small for registration")
+    if search_radius is not None and search_radius < 1:
+        raise StitchInputError("Search radius must be positive")
+    sizes = [ref.shape[::-1]]
+    while max(sizes[-1]) > 480:
+        sizes.append(tuple(max(64, (dimension + 1) // 2) for dimension in sizes[-1]))
 
-    ref = reference.astype(np.float32, copy=False)
-    cur = image.astype(np.float32, copy=False)
-    window = np.outer(np.hanning(ref.shape[0]), np.hanning(ref.shape[1])).astype(np.float32)
-    ref_freq = np.fft.rfft2((ref - ref.mean()) * window)
-    cur_freq = np.fft.rfft2((cur - cur.mean()) * window)
-    cross = ref_freq * np.conj(cur_freq)
-    magnitude = np.abs(cross)
-    if not np.any(magnitude > 0):
-        raise StitchInputError("Frames have no registrable texture")
-    response = np.fft.irfft2(cross / np.maximum(magnitude, 1e-12), s=ref.shape)
-
-    peak_y, peak_x = np.unravel_index(response.argmax(), response.shape)
-    peak_x = peak_x if peak_x < ref.shape[1] // 2 else peak_x - ref.shape[1]
-    peak_y = peak_y if peak_y < ref.shape[0] // 2 else peak_y - ref.shape[0]
-    if abs(peak_x) > search_radius or abs(peak_y) > search_radius:
+    offset = None
+    previous = sizes[-1]
+    for size in reversed(sizes):
+        a, b = (ref, cur) if size == sizes[0] else (
+            cv2.resize(ref, size, interpolation=cv2.INTER_AREA),
+            cv2.resize(cur, size, interpolation=cv2.INTER_AREA),
+        )
+        if offset is None:
+            offset = _coarse_shift(a, b)
+        else:
+            offset = tuple(d * n / p for d, n, p in zip(offset, size, previous))
+        dx, dy, confidence = _refine_shift(a, b, offset)
+        offset = (dx, dy)
+        previous = size
+    if search_radius is not None and max(abs(dx), abs(dy)) > search_radius + 0.03:
         raise StitchInputError("Registration peak exceeds the permitted search radius")
-
-    neighbor = response[
-        (peak_y - 1) % ref.shape[0] : (peak_y + 2) % ref.shape[0] or None,
-        (peak_x - 1) % ref.shape[1] : (peak_x + 2) % ref.shape[1] or None,
-    ]
-    peak = float(response[peak_y, peak_x])
-    confidence = peak / max(float(neighbor.max(initial=peak) + 1e-6), 1e-6)
-    if peak < 0.05 or confidence < min_confidence or (abs(peak_x) < 1 and abs(peak_y) < 1):
+    if confidence < min_confidence or math.hypot(dx, dy) < 0.5:
         raise StitchInputError("Frames are duplicate or registration confidence is low")
 
-    return float(peak_x), float(peak_y), confidence
+    def snap(value):
+        integer = round(value)
+        return float(integer) if abs(value - integer) < 0.03 else value
+
+    return snap(dx), snap(dy), confidence
+
+
+def _footprints(
+    offsets: list[tuple[float, float]], width: int, height: int,
+) -> list[tuple[int, int, int, int]]:
+    if not offsets:
+        raise StitchInputError("No frames were supplied")
+    if width < 1 or height < 1:
+        raise StitchInputError("Source dimensions must be positive")
+    rectangles = []
+    for x, y in offsets:
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise StitchInputError("Frame offsets must be finite")
+        # Each output pixel center must be within a source row and column.
+        rectangles.append((math.ceil(x), math.ceil(y), math.floor(x) + width, math.floor(y) + height))
+    return rectangles
+
+
+def _bounds(rectangles: list[tuple[int, int, int, int]]) -> tuple[int, int, int, int]:
+    return (
+        min(r[0] for r in rectangles), min(r[1] for r in rectangles),
+        max(r[2] for r in rectangles), max(r[3] for r in rectangles),
+    )
 
 
 def covered_bounds(
-    offsets: list[tuple[float, float]],
-    width: int,
-    height: int,
+    offsets: list[tuple[float, float]], width: int, height: int,
 ) -> tuple[int, int, int, int]:
-    """Conservative integer bounds of the union of all frame footprints."""
-    if not offsets:
-        raise StitchInputError("No frames were supplied")
-    left = math.floor(min(x for x, _ in offsets))
-    top = math.floor(min(y for _, y in offsets))
-    right = math.ceil(max(x + width for x, _ in offsets))
-    bottom = math.ceil(max(y + height for _, y in offsets))
-    return left, top, right, bottom
+    """Bounding box for the integer pixel centers supported by the inputs."""
+    return _bounds(_footprints(offsets, width, height))
+
+
+def _covers_crop(
+    rectangles: list[tuple[int, int, int, int]], crop: tuple[int, int, int, int],
+) -> bool:
+    left, top, width, height = crop
+    right, bottom = left + width, top + height
+    # The active x intervals only change at source top and bottom edges.
+    rows = {top}
+    ordered = sorted(rectangles)
+    for _, y0, _, y1 in ordered:
+        rows.update(y for y in (y0, y1) if top < y < bottom)
+    for y in rows:
+        end = left
+        for x0, y0, x1, y1 in ordered:
+            if y0 <= y < y1 and x1 > end:
+                if x0 > end:
+                    return False
+                end = x1
+                if end >= right:
+                    break
+        if end < right:
+            return False
+    return True
 
 
 def find_max_crop(
-    offsets: list[tuple[float, float]],
-    width: int,
-    height: int,
-    aspect: tuple[int, int],
+    offsets: list[tuple[float, float]], width: int, height: int, aspect: tuple[int, int],
 ) -> tuple[int, int, int, int]:
-    """Largest centered aspect-ratio crop wholly inside measured coverage.
-
-    The crop is computed from frame footprints. Subpixel registration changes
-    placement, not the conservative coverage claim.
-    """
-    left, top, right, bottom = covered_bounds(offsets, width, height)
-    coverage_width, coverage_height = right - left, bottom - top
-    aspect_width, aspect_height = aspect
-    max_width = min(coverage_width, math.ceil(coverage_height * aspect_width / aspect_height))
-    best: tuple[int, int, int, int] | None = None
-    for crop_width in range(max_width, 0, -1):
-        crop_height = math.ceil(crop_width * aspect_height / aspect_width)
-        if crop_height < 1:
-            continue
-        crop_left = left + (coverage_width - crop_width) // 2
-        crop_top = top + (coverage_height - crop_height) // 2
-        if crop_top >= top and crop_top + crop_height <= bottom and crop_left + crop_width <= right:
-            best = crop_left, crop_top, crop_width, crop_height
-            break
+    """Largest fully covered centered crop with height rounded up to a pixel."""
+    rectangles = _footprints(offsets, width, height)
+    left, top, right, bottom = _bounds(rectangles)
+    canvas_width, canvas_height = right - left, bottom - top
+    p, q = aspect
+    if p <= 0 or q <= 0:
+        raise StitchInputError("Aspect components must be positive")
+    low, high = 1, min(canvas_width, canvas_height * p // q)
+    best = None
+    # Centered candidates are nested, so full coverage is monotonic in width.
+    while low <= high:
+        w = (low + high) // 2
+        h = (w * q + p - 1) // p
+        crop = (left + (canvas_width - w) // 2, top + (canvas_height - h) // 2, w, h)
+        if _covers_crop(rectangles, crop):
+            best = crop
+            low = w + 1
+        else:
+            high = w - 1
     if best is None:
         raise StitchInputError("No fully covered crop exists")
     return best
@@ -164,7 +282,10 @@ def validate_frame_group(frames: list[np.ndarray]) -> list[tuple[float, float, f
         raise StitchInputError("At least two distinct frame positions are required")
     measurements = [(0.0, 0.0, 1.0)]
     for frame in frames[1:]:
-        measurements.append(align_shift(frames[0], frame))
+        dx, dy, confidence = align_shift(frames[0], frame)
+        if any(math.hypot(dx - x, dy - y) < 0.5 for x, y, _ in measurements):
+            raise StitchInputError("Frames have duplicate measured positions")
+        measurements.append((dx, dy, confidence))
     return measurements
 
 
@@ -175,22 +296,26 @@ def validate_offset_measurements(
     """Check that sidecar offsets agree with frame-texture registration."""
     if len(frames) != len(offsets):
         raise StitchInputError("Frame and offset counts differ")
-    if len(frames) < 2:
-        raise StitchInputError("At least two distinct frame positions are required")
-    measurements = [(0.0, 0.0, 1.0)]
+    measurements = validate_frame_group(frames)
     base_x, base_y = offsets[0]
-    for frame, (expected_x, expected_y) in zip(frames[1:], offsets[1:]):
-        dx, dy, confidence = align_shift(frames[0], frame)
+    for frame, (expected_x, expected_y), (dx, dy, _) in zip(frames[1:], offsets[1:], measurements[1:]):
         want_x, want_y = expected_x - base_x, expected_y - base_y
-        if abs(dx - want_x) > 1.5 or abs(dy - want_y) > 1.5:
+        if not (abs(dx - want_x) <= 1.5 and abs(dy - want_y) <= 1.5):
             raise StitchInputError("Sidecar offset mismatch with measured image displacement")
-        residual = _translation_residual(frames[0], frame, want_x, want_y)
+        residual = _translation_residual(frames[0], frame, dx, dy)
         if residual > 0.18:
             raise StitchInputError(
                 "Translation-only model rejected: rotation, parallax, or moving content"
             )
-        measurements.append((want_x, want_y, confidence))
     return measurements
+
+
+def _measured_placements(
+    offsets: list[tuple[float, float]], measurements: list[tuple[float, float, float]],
+) -> list[tuple[float, float]]:
+    """Keep the sidecar origin while placing the other frames by their measured offsets."""
+    base_x, base_y = offsets[0]
+    return [(base_x + dx, base_y + dy) for dx, dy, _ in measurements]
 
 
 def load_session(path: str | Path) -> dict:
@@ -234,6 +359,8 @@ def alpha_composite(
     left, top, width, height = crop
     if len(frames) != len(offsets):
         raise StitchInputError("Frame and offset counts differ")
+    if not frames or width < 1 or height < 1:
+        raise StitchInputError("A crop requires sources and positive dimensions")
     if tile_height is not None and tile_height < 1:
         raise StitchInputError("Tile height must be positive")
     source_shapes = {frame.shape[:2] for frame in frames}
@@ -243,6 +370,9 @@ def alpha_composite(
         if frame.ndim != 3 or frame.shape[2] != 3:
             raise StitchInputError("Frames must be RGB images")
     source_height, source_width = next(iter(source_shapes))
+    rectangles = _footprints(offsets, source_width, source_height)
+    if not _covers_crop(rectangles, crop):
+        raise StitchInputError("Crop contains uncovered pixels")
     row_step = tile_height or height
 
     gains = [1.0] * len(frames)
@@ -298,22 +428,32 @@ def alpha_composite(
         tile_height_now = stop - row
         contributions = np.zeros((len(frames), tile_height_now, width, 3), dtype=np.float32)
         valid = np.zeros((len(frames), tile_height_now, width), dtype=bool)
-        for index, (frame, (x, y)) in enumerate(zip(prepared, offsets)):
-            destination_x0 = max(0, math.floor(x) - left)
-            destination_y0 = max(row, math.floor(y) - top)
-            destination_x1 = min(width, math.ceil(x + source_width) - left)
-            destination_y1 = min(stop, math.ceil(y + source_height) - top)
+        for index, (frame, (x, y), (x0, y0, x1, y1)) in enumerate(zip(prepared, offsets, rectangles)):
+            destination_x0 = max(0, x0 - left)
+            destination_y0 = max(row, y0 - top)
+            destination_x1 = min(width, x1 - left)
+            destination_y1 = min(stop, y1 - top)
             if destination_x1 <= destination_x0 or destination_y1 <= destination_y0:
                 continue
-            source_x0 = destination_x0 + left - math.floor(x)
-            source_y0 = destination_y0 + top - math.floor(y)
-            source_x1 = source_x0 + destination_x1 - destination_x0
-            source_y1 = source_y0 + destination_y1 - destination_y0
+            source_x = destination_x0 + left - x
+            source_y = destination_y0 + top - y
+            span_w = destination_x1 - destination_x0
+            span_h = destination_y1 - destination_y0
+            if x == math.floor(x) and y == math.floor(y):
+                sx, sy = int(source_x), int(source_y)
+                patch = frame[sy:sy+span_h, sx:sx+span_w]
+            else:
+                transform = np.array([[1, 0, source_x], [0, 1, source_y]], dtype=np.float64)
+                patch = cv2.warpAffine(
+                    frame, transform, (span_w, span_h),
+                    flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                    borderMode=cv2.BORDER_CONSTANT,
+                )
             region = np.s_[
                 destination_y0 - row : destination_y1 - row,
                 destination_x0 : destination_x1,
             ]
-            contributions[index][region] = frame[source_y0:source_y1, source_x0:source_x1]
+            contributions[index][region] = patch
             valid[index][region] = True
 
         tile_coverage = valid.any(axis=0)
@@ -369,6 +509,7 @@ def stitch_group(
         raise StitchInputError("Frame and offset counts differ")
     if check_offsets:
         measurements = validate_offset_measurements(frames, offsets)
+        offsets = _measured_placements(offsets, measurements)
     else:
         measurements = validate_frame_group(frames)
     crop = find_max_crop(offsets, frames[0].shape[1], frames[0].shape[0], aspect)
