@@ -1,26 +1,29 @@
 # Fujifilm X-H1 Ultimate
 
-给富士 X-H1 增加胶片模拟、半档高光／阴影和复古胶卷肩屏。基于原厂 **X-H1 2.15**，从 **SD 卡启动**，不刷机身固件。
+给富士 X-H1 增加 29 款胶片模拟、半档高光／阴影、机内 `F-Log2 / ARRI LogC3` 曲线、`0x903E` V2 无线热更新、XPan `65:24` 免切直出和复古胶卷肩屏。基于原厂 **X-H1 2.15**，从 **SD 卡启动**，不刷机身固件。
 
-[下载正式版](https://github.com/cescqh-cloud/xh1_ultimate/releases/latest) · [自定义滤镜教程](docs/CUSTOM_FILTERS.md) · [源码构建](BUILD.md) · [更新日志](CHANGELOG.md)
+[下载 v1.1.7 正式版](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.7) · [发布说明](docs/releases/v1.1.7.md) · [自定义滤镜教程](docs/CUSTOM_FILTERS.md) · [源码构建](BUILD.md) · [更新日志](CHANGELOG.md)
 
 > [!IMPORTANT]
 > 非官方社区项目，仅供学习。先备份照片和相机设置，使用独立测试卡。**不要把项目文件拿去做机身固件升级。** 即使不刷机，仍可能启动失败或发生数据丢失。
 
-## 能做什么
+## 当前正式版：v1.1.7（2026-12-23）
 
-- **24 款胶片模拟**：16 款原厂模式，加上 Classic Neg.、ETERNA Bleach Bypass、Nostalgic Neg.、REALA ACE、FORTE CHROME、PORTRA 400、RICOH B&W 和 HASSELBLAD。新增模式用于照片取景、JPEG 直出和机内 RAW 转换；第三方风格是近似，不等于原机色彩。
-- **机内调色**：高光／阴影可调半档，支持色彩效果、彩色铬蓝、白色优先／氛围优先自动白平衡，以及 C1–C7 配方。
-- **拍摄体验**：可开关复古胶卷肩屏，显示胶片标识和曝光参数；支持 30 秒熄屏、半按唤醒。
+- **29 款胶片模拟**：16 款原厂模式 + 13 款扩展（`FORTE CHROME`、`CLASSIC Neg.`、`NOSTALGIC Neg.`、`REALA ACE`、`PORTRA 400`、`ETERNA BLEACH BYPASS`、`POSITIVE FILM`、`RICOH NEGATIVE`、`RICOH VIVID`、`RICOH RETRO`、`RICOH STANDARD`、`RICOH B&W`、`HASSELBLAD`）。
+- **零额外重绘彩色详情卡片**：覆盖全部 29 档标准与大界面详情卡片，严格 1 次原厂绘制、0 额外 OSD 刷新，非胶片菜单自动恢复原厂灰底。
+- **机内 `F-Log2 / ARRI LogC3` 与全模式开关**：`图像质量设置 (I.Q.)` 第 7 行「F-Log 曲线」支持 `原厂 F-Log / F-Log2 / ARRI LogC3` 三档，NVRAM 持久化并与手机 App 双向同步。
+- **`0x903E` V2 无线协议**：支持无线肩屏 RAM 热更新、188 B 滤镜参数热更新、`C1–C7` 读写以及无线切换 `F-Log2 / LogC3`。
+- **XPan `65:24` 免切 `16:9` 直出**：选 `65:24 直出` 后，`3:2` 与 `16:9` 均直接输出 `6000×2208 / 4240×1568 / 3008×1104` 并自动叠加黑边取景框；`1:1` 与录像 100% 透传原厂。
+- **保留稳定体验与精简低稳项**：保留 AF 增能提速、复古肩屏电量、一键快捷录像、半档高光／阴影、AA/WA 白平衡和 30 秒待机唤醒；0 字节修改原厂 JPEG 编码入口 `0x02D5E3A0`，已主动剔除导致卡顿或死锁的机内黑柔、胶片收藏与 R20 软解压图标。
 
 ![复古肩屏离线预览，非真机照片](docs/research/v1.1.6/classic-lcd-24.png)
 
 ## 从测试卡启动和返回原厂
 
-1. 确认机身为 **X-H1 原厂 2.15**。[正式版 Assets](https://github.com/cescqh-cloud/xh1_ultimate/releases/latest) 首选文件名以 `_fastboot.zip` 结尾的包。快启不适配再试同一正式版的 `_full.zip`。GitHub 自动生成的 `Source code` 不是开机包。
-2. 备份照片、配方和原来的启动文件。把**同一个包**里的 `ffboot.bin` 和 `ffsys.bin` 放进独立 **FAT32、MBR** 测试卡的根目录；可用包内 `SHA256SUMS.txt` 核对。不要混用两个包的文件。
-3. 关机并拔掉 USB，插入测试卡。**向内按住后指令拨盘，同时按住机顶副 LCD 背光键，再将电源拨到 ON。** 进入「图像质量设置 → 胶片模拟」确认能看到 Classic Neg. 等新增选项。
-4. 返回原厂前，把当前胶片、胶片包围和 C1–C7 中用到的扩展胶片换回原厂选项（如 PROVIA），白平衡切回 AUTO。等写卡结束后关机、取出测试卡，再正常开机。若需回到旧 SD 构建，关机后换回备份的同一组启动文件。
+1. 确认机身为 **X-H1 原厂 2.15**。[v1.1.7 正式版 Assets](https://github.com/cescqh-cloud/xh1_ultimate/releases/tag/v1.1.7) 首选 `X-H1_2.15_Ultimate_v1.1.7_fastboot.zip`（200.0 KiB 快启包，裸机与 VPB-XH1 手柄通用）。如需对照完整 SD 加载流程，使用同一版本的 `_full.zip`。GitHub 自动生成的 `Source code` 不是开机包。
+2. 备份照片、配方和原来的启动文件。把**同一个包**里的 `ffboot.bin` 和 `ffsys.bin` 放进独立 **FAT32、MBR** 测试卡的根目录；可用 `SHA256SUMS.txt` 核对。不要混用两个包的文件。
+3. 关机并拔掉 USB，插入测试卡。**向内按住后指令拨盘，同时按住机顶副 LCD 背光键，再将电源拨到 ON。** 进入「图像质量设置」确认可看到完整 29 款胶片及第 7 行「F-Log 曲线」。
+4. 返回原厂前，把「F-Log 曲线」设回 `原厂 F-Log`、XPan 与 AF 增能设回 `关`，将当前胶片、胶片包围和 C1–C7 中用到的扩展胶片换回原厂选项（如 PROVIA），白平衡切回 AUTO。等写卡结束后关机、取出测试卡，再正常开机。若需回到旧 SD 构建，关机后换回备份的同一组启动文件。
 
 从旧的 27／29 档等扩展构建切到正式 24 档时，先处理旧槽位和配方，详见[切换说明](COMPACT24.md#切换和回退)。
 
