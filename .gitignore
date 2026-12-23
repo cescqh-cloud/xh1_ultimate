@@ -17,6 +17,9 @@ raw*/
 sd/
 sd_*/
 
+# Worktrees
+.worktrees/
+
 # Python cache & temporary files
 __pycache__/
 *.py[cod]
