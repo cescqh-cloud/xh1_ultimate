@@ -142,6 +142,10 @@ def lz_compress(src: bytes) -> bytes:
 
 def lz_decompress(buf: bytes | bytearray, start: int) -> tuple[bytes, int]:
     """与 ARMv7 Stage-B 解压循环逐字节等价的参考解码器，返回 (解出字节, 结束偏移)。"""
+    # Distance zero is forbidden in v1. The new Stage B uses that pair as
+    # its format tag and preserves all four group headers and raw records.
+    if buf[start:start+2] == b"\x80\x00":
+        return unpack_compact(buf, start+2)
     out = bytearray()
     i = start
     while True:
@@ -161,6 +165,40 @@ def lz_decompress(buf: bytes | bytearray, start: int) -> tuple[bytes, int]:
             for _ in range(cnt):
                 out.append(out[-dist])
     return bytes(out), i
+
+
+def unpack_compact(buf: bytes | bytearray, pos: int) -> tuple[bytes, int]:
+    """Reference decoding for compact_packets.S, after its two-byte tag."""
+    out = bytearray()
+    while pos < len(buf):
+        token = buf[pos]
+        pos += 1
+        if token == 0:
+            return bytes(out), pos
+        if token < 32:
+            out.extend(buf[pos:pos+token])
+            pos += token
+            continue
+        if token < 64:
+            out.extend(bytes(token-31))
+            continue
+        if token < 128:
+            length = token-60
+            if token == 127:
+                length += buf[pos]
+                pos += 1
+            distance, = struct.unpack_from("<H", buf, pos)
+            pos += 2
+        else:
+            tail = buf[pos]
+            pos += 1
+            distance = (token-128)*16 + (tail>>4)
+            length = 3 + (tail & 15)
+        if not 1 <= distance <= len(out):
+            raise ValueError("Invalid compact backreference")
+        for _ in range(length):
+            out.append(out[-distance])
+    raise ValueError("Missing compact terminator")
 
 
 def unpack_fflz(data: bytes, start: int) -> bytes:
