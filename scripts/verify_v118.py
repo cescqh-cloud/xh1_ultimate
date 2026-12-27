@@ -89,6 +89,8 @@ class TestV118(unittest.TestCase):
                     (fx.CONV5, 0x60),
                     (fx.CONV15, 0x100),
                     (fx.SIZE_VALS, fx.CAP15 + 192 - fx.SIZE_VALS),
+                    (fx.BEAUTY_NODE_VA, 504),
+                    (fx.VAL, 1488),
                     (fx.ASPECT_ICON_TABLE_VA, 72),
                     (fx.STATUS, 8),
                     (fx.LIGHT, 1024),
@@ -147,6 +149,10 @@ class TestV118(unittest.TestCase):
                 self.assertEqual(uc.mem_read(fx.TONES2_118, 2048), self.boot[fx.TONES2_118:fx.TONES2_118 + 2048])
                 self.assertEqual(uc.mem_read(fx.ASPECT_CODE, aspect_len),
                                  self.boot[fx.ASPECT_CODE:fx.ASPECT_CODE + aspect_len])
+                self.assertEqual(uc.mem_read(fx.BEAUTY_NODE_VA, 504),
+                                 self.boot[fx.BEAUTY_NODE_VA:fx.BEAUTY_NODE_VA + 504])
+                self.assertEqual(uc.mem_read(fx.VAL, 1488),
+                                 self.boot[fx.VAL:fx.VAL + 1488])
                 self.assertEqual(uc.mem_read(fx.ASPECT_ICON_TABLE_VA, 72),
                                  self.boot[fx.ASPECT_ICON_TABLE_VA:fx.ASPECT_ICON_TABLE_VA + 72])
                 for icon_va, icon_len in aspect_icon_spans:
@@ -164,18 +170,18 @@ class TestV118(unittest.TestCase):
         iq_rows = rows(self.live, IQ)
         self.assertEqual(iq_rows[7][0], fx.FLOG_KEY)
         self.assertNotIn(0xf2, [k for k, _ in iq_rows])
-        # 全部新增父菜单键 (0x5A, 0x5C..0x62) 四表全空
+        # 全部新增父菜单键 (0x5A, 0x5C..0x63) 与视频菜单 0x142 四表全空
         parent_conv = fb.rd32(self.stock, fx.ultimate.SEG0_CONV_INDEX_VA + 8 * 4)
-        for sub in (fx.FLOG_KEY, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61, 0x62, 0x142):
+        for sub in (fx.FLOG_KEY, 0x5c, 0x5d, 0x5e, 0x5f, 0x60, 0x61, 0x62, fx.BEAUTY_KEY, 0x142):
             self.assertEqual(fb.rd32(self.stock, 0x173b8fc + sub * 4), 0x173c8b4, hex(sub))
             self.assertEqual(fb.rd32(self.stock, 0x173ddac + sub * 4), 0x1748448, hex(sub))
             self.assertEqual(fb.rd32(self.stock, 0xc3ec94 + sub * 4), 0xc3f2a4, hex(sub))
             self.assertEqual(struct.unpack_from("<4I", self.stock, parent_conv + sub * 16), (0x7ffffffe,) * 4, hex(sub))
-        # 验证 MSG_EXT 全部 114 条 (81 原厂 + 27 效果 + 6 画幅)
+        # 验证 MSG_EXT 全部 117 条 (81 原厂 + 27 效果 + 6 画幅 + 3 美颜)
         uc = machine(self.live)
-        for i in range(81 + len(fx.BUNDLED_LABELS) + len(fx.ASPECT_LABELS)):
+        for i in range(81 + len(fx.BUNDLED_LABELS) + len(fx.ASPECT_LABELS) + len(fx.BEAUTY_LABELS)):
             va = call(uc, 0x029ffe98, 0xf75 + i, 0)
-            self.assertTrue(0x781400 <= va < 0x783200, hex(va))
+            self.assertTrue(0x781400 <= va < fx.TONES_118, hex(va))
 
     def test_03_set_item_return_code_and_dirty_persist_recovery(self):
         p = NativeProbe(self.live)
@@ -196,6 +202,20 @@ class TestV118(unittest.TestCase):
             # 切换回关 (0) 返回 1 且回读为 0
             self.assertEqual(p.set(fx.LEAK, 0), 1)
             self.assertEqual(p.get(fx.LEAK), 0)
+        # 独立 BEAUTY_PERSIST (0x01388184) 脏字 fail-closed 与写自愈
+        for bad in (b"\x78\x56\x34\x12", b"\xaa\xaa\xaa\xaa", b"\x00\x00\x00\x00", b"\xff\xff\xff\xff",
+                    struct.pack("<HH", 3, 3 ^ fx.BEAUTY_TAG)):
+            p.uc.mem_write(fx.BEAUTY_PERSIST, bad)
+            self.assertEqual(p.get(fx.BEAUTY), 0)
+            self.assertEqual(p.set(fx.BEAUTY, 2), 1)
+            self.assertEqual(p.get(fx.BEAUTY), 2)
+            self.assertEqual(p.set(fx.BEAUTY, 2), 0)
+            self.assertEqual(p.set(fx.BEAUTY, 3), 0)
+            self.assertEqual(p.set(fx.BEAUTY, 1, bank=1), 0)
+            self.assertEqual(p.set(fx.BEAUTY, 1), 1)
+            self.assertEqual(p.get(fx.BEAUTY), 1)
+            self.assertEqual(p.set(fx.BEAUTY, 0), 1)
+            self.assertEqual(p.get(fx.BEAUTY), 0)
 
     def test_04_all_effect_and_flog_menu_transitions(self):
         items = [
@@ -207,6 +227,7 @@ class TestV118(unittest.TestCase):
             (12, fx.LEAK, 3),
             (13, fx.STYLE, 5),
             (14, fx.RATE, 3),
+            (15, fx.BEAUTY, 3),
         ]
         for index, item, count in items:
             with self.subTest(item=hex(item)):
@@ -214,14 +235,16 @@ class TestV118(unittest.TestCase):
                 p.uc.mem_write(0x1381610, fx.words(0xffff8004))
                 if item == 0x2cd:
                     p.uc.mem_write(0x13872cc + 0xe94, b"FLG1" + fx.words(2))
+                elif item == fx.BEAUTY:
+                    p.uc.mem_write(fx.BEAUTY_PERSIST, struct.pack("<HH", 2, 2 ^ fx.BEAUTY_TAG))
                 else:
                     p.uc.mem_write(fx.PERSIST, record(1, 2, 1, 2, 2, 3, 2))
-                # 全有向切换：STAMP 显式覆盖两档->关，LEAK/FLOG 覆盖关<->标准/强
+                # 全有向切换：STAMP 显式覆盖两档->关，LEAK/FLOG/BEAUTY 覆盖关<->标准/强
                 if item == fx.STAMP:
                     order = [0, 1, 0, 2, 0]
                 elif item == fx.LEAK:
                     order = [2, 0, 1, 2, 1, 0]
-                elif item == 0x2cd:
+                elif item in (0x2cd, fx.BEAUTY):
                     order = [2, 0, 1, 2, 0]
                 else:
                     order = [0, 1, count - 1, 0]
@@ -424,6 +447,95 @@ class TestV118(unittest.TestCase):
                                           level=2, halo=3, stamp=2, grain=2, leak=2, style=2, rate=0, sequence=3)
                 self.assertNotEqual(combo_out, src)
                 self.assertTrue(calls)
+
+    def test_08_portrait_beauty_render_and_edge_preservation(self):
+        import numpy as np
+
+        def run_beauty(img: bytes, w: int, h: int, beauty_lvl: int, legacy_flags: int = 0) -> bytes:
+            uc = machine(self.mapped)
+            uc.mem_map(FRAME, ((len(img) + 0xfff) & ~0xfff), UC_PROT_READ | UC_PROT_WRITE)
+            uc.mem_write(FRAME, img)
+            uc.mem_write(DESC, fx.words(w, 0, 0, w, h, FRAME))
+            uc.mem_write(fx.BUSY, bytes(8))
+            uc.mem_write(0x1381610, fx.words(0xffff8004))
+            # 写入独立 BEAUTY_PERSIST 与可选 legacy PERSIST
+            uc.mem_write(fx.BEAUTY_PERSIST, struct.pack("<HH", beauty_lvl, beauty_lvl ^ fx.BEAUTY_TAG))
+            if legacy_flags:
+                tag = 0x5847 if (legacy_flags & 0xfccc) else 0x5846
+                uc.mem_write(fx.PERSIST, struct.pack("<HH", legacy_flags, legacy_flags ^ tag))
+            else:
+                uc.mem_write(fx.PERSIST, bytes(4))
+            # 模拟 cache maintenance & clock stub，执行 jpeg_gate_v118 入口并在 0x179a134 处停止
+            def noop(mu, pc, sz, _):
+                mu.reg_write(UC_ARM_REG_PC, mu.reg_read(UC_ARM_REG_LR))
+            for fn in (0x00d3a8b4, 0x00d3a858, 0x00caa1b4):
+                uc.hook_add(UC_HOOK_CODE, noop, begin=fn, end=fn)
+            uc.reg_write(UC_ARM_REG_R0, DESC)
+            uc.reg_write(UC_ARM_REG_SP, STACK)
+            uc.reg_write(UC_ARM_REG_LR, STOP)
+            uc.emu_start(fx.JPEG, fx.JPEG + 4, count=120000000)
+            self.assertEqual(uc.reg_read(UC_ARM_REG_PC), fx.JPEG + 4)
+            self.assertEqual(uc.mem_read(fx.BUSY, 4), bytes(4))
+            return bytes(uc.mem_read(FRAME, len(img)))
+
+        w, h = 2000, 1000
+        # 1. 非肤色场景（蓝天 + 灰底 + 白字）必须 100% 比特无损
+        bg = np.full((h, w // 2, 4), (110, 112, 168, 98), np.uint8)
+        bg[300:700, 200:800] = (128, 128, 128, 128)
+        bg[450:490, 400:600] = (250, 250, 128, 128)
+        bg_raw = bg.tobytes()
+        for lvl in (1, 2):
+            self.assertEqual(run_beauty(bg_raw, w, h, lvl), bg_raw, f"non-skin changed at lvl={lvl}")
+
+        # 2. 肤色场景（约 14% 肤色区，贴近真实人像占比）：背景字节无损 + 低对比度噪点斑点平滑 + 高对比度暗边保持 + 档位 2 柔光高光提亮
+        skin = np.full((h, w // 2, 4), (128, 128, 128, 128), np.uint8)
+        skin[360:640, 260:760] = (140, 140, 108, 150)
+        # 添加 ±8 低对比度噪点斑点（模拟毛孔/肤色不均）
+        rng = np.random.default_rng(42)
+        noise = rng.integers(-8, 9, size=(200, 200), dtype=np.int16)
+        skin[400:600, 300:500, 0] = np.clip(140 + noise, 0, 255).astype(np.uint8)
+        skin[400:600, 300:500, 1] = np.clip(140 - noise, 0, 255).astype(np.uint8)
+        # 添加高对比度暗色睫毛线（Y=40）
+        skin[400:600, 560:570, :2] = 40
+        # 添加高光肤色区（Y=196）用于测试档位 2 柔光漫射
+        skin[400:600, 620:720, :2] = 196
+        skin_raw = skin.tobytes()
+
+        out1 = np.frombuffer(run_beauty(skin_raw, w, h, 1), np.uint8).reshape(h, w // 2, 4)
+        out2 = np.frombuffer(run_beauty(skin_raw, w, h, 2), np.uint8).reshape(h, w // 2, 4)
+        # 非肤色背景必须逐字节无损
+        np.testing.assert_array_equal(out1[0:300], skin[0:300])
+        np.testing.assert_array_equal(out2[0:300], skin[0:300])
+        src_std = float(np.std(skin[420:580, 320:480, 0].astype(np.float32)))
+        std1 = float(np.std(out1[420:580, 320:480, 0].astype(np.float32)))
+        std2 = float(np.std(out2[420:580, 320:480, 0].astype(np.float32)))
+        self.assertLess(std1, src_std * 0.75, (src_std, std1))
+        self.assertLess(std2, std1, (std1, std2))
+        # 高对比度暗边（睫毛线）必须保留明显跳变（不糊成灰）
+        edge_drop_1 = float(np.mean(out1[450:550, 540:555, 0]) - np.mean(out1[450:550, 562:568, 0]))
+        edge_drop_2 = float(np.mean(out2[450:550, 540:555, 0]) - np.mean(out2[450:550, 562:568, 0]))
+        self.assertGreater(edge_drop_1, 80.0, edge_drop_1)
+        self.assertGreater(edge_drop_2, 80.0, edge_drop_2)
+        # 档位 2 高光肤色区亮度高于档位 1（柔光漫射）
+        hi1 = float(np.mean(out1[450:550, 640:700, 0]))
+        hi2 = float(np.mean(out2[450:550, 640:700, 0]))
+        self.assertGreater(hi2, hi1, (hi1, hi2))
+        # 去黄微抬 Cb (108 -> 109 / 110)
+        self.assertGreaterEqual(int(np.median(out1[450:550, 350:450, 2])), 109)
+        self.assertGreaterEqual(int(np.median(out2[450:550, 350:450, 2])), int(np.median(out1[450:550, 350:450, 2])))
+
+        # 3. 与黑柔+颗粒叠加联动（通过 jpeg_gate_v118 合并 flags）
+        combo_out = run_beauty(skin_raw, w, h, 2, legacy_flags=(1 | (1 << 13)))
+        self.assertNotEqual(combo_out, out2.tobytes())
+
+        # 4. seg2 魔数破坏时美颜读写安全降级返回 0
+        p = NativeProbe(self.live)
+        orig_magic = bytes(p.uc.mem_read(fx.ASPECT_CODE, 4))
+        p.uc.mem_write(fx.BEAUTY_PERSIST, struct.pack("<HH", 2, 2 ^ fx.BEAUTY_TAG))
+        p.uc.mem_write(fx.ASPECT_CODE, b"\x00\x00\x00\x00")
+        self.assertEqual(p.get(fx.BEAUTY), 0)
+        self.assertEqual(p.set(fx.BEAUTY, 1), 0)
+        p.uc.mem_write(fx.ASPECT_CODE, orig_magic)
 
 
 if __name__ == "__main__":

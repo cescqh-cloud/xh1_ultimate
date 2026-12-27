@@ -69,13 +69,17 @@ SIZE_VALS, SIZE_DISP, CAP15 = 0x00786620, 0x007866a0, 0x007869a0
 CAP_INDEX_240_ENTRY, STOCK_CAP_240 = 0x0078e980, 0x00f17d90
 D1_TABLE, D2_TABLE = 0x0172c570, 0x01734ea8
 XPAN_MAX_CMP = 0x00e78cac
-TONES_118, TONES2_118 = 0x00783200, 0x00780400
+TONES_118, TONES2_118 = 0x00783240, 0x00780400
 ASPECT_LABELS = ("L 4:3", "L 65:24", "M 4:3", "M 65:24", "S 4:3", "S 65:24")
+BEAUTY, BEAUTY_KEY = 0x494, 0x63
+BEAUTY_OFFSET, BEAUTY_PERSIST, BEAUTY_TAG = OFFSET + 4, PERSIST + 4, 0x5942
+BEAUTY_LABELS = ("人像美颜", "自然柔肤", "柔光磨皮")
+BEAUTY_NODE_VA = 0x0078fc60  # 0x0078fc60..0x0078fea0 (576 B 空洞: 节点32 + vals 32 + disp 192 = 256 B)
 ASPECT_ICON_FIRST, ICO_EXT_OLD_MAX, ICO_EXT_NEW_MAX = 0xff000c07, 0x0c06, 0x0c0c
 ASPECT_ICON_TABLE_VA = 0x00781390  # 0x00781000 + (0x0c07 - 0x0bbb) * 12 = 0x00781390 (6 x 12 = 72 B)
 ASPECT_GVFF_CAVES = (
-    (0x00784200, 0x00784880),  # 1,664 B (紧邻 TONES_118 尾部)
-    (0x0078efd0, 0x0078f4b0),  # 1,248 B
+    (0x00784240, 0x00784880),  # 1,600 B (紧邻 TONES_118 尾部, 装 804+776=1,580 B)
+    (0x0078efe0, 0x0078f4b0),  # 1,232 B (避开 CAP 索引尾部)
     (0x00780c00, 0x00781000),  # 1,024 B (紧邻 TONES2_118 尾部)
     (0x0061ad88, 0x0061b148),  #   960 B (原厂 GVFF 段 XIS1 尾部)
     (0x0078e5c0, 0x0078e8b0),  #   752 B
@@ -230,7 +234,7 @@ def install_menu(image: bytearray, labels_text=LABELS, *, film: bool = False,
     if selector:
         labels_text += fs.LABELS
     if v118:
-        labels_text += ASPECT_LABELS
+        labels_text += ASPECT_LABELS + BEAUTY_LABELS
     labels = orig[OLD_MSG:OLD_MSG + 81*66] + b"".join(
         build_msg_ext_entry(t, (0, 0, 30, 36, 48)) for t in labels_text)
     msg_limit = TONES_118 if v118 else (TONES if film else MODULE)
@@ -282,6 +286,8 @@ def install_menu(image: bytearray, labels_text=LABELS, *, film: bool = False,
         check(not any(image[CAP5:CAP5+len(cap5)]), "Capability space")
         image[CAP5:CAP5+len(cap5)] = cap5
         caps += [(GRAIN, CAP5), (LEAK, 0xf162a8), (STYLE, CAP5), (RATE, 0xf162a8)]
+    if v118:
+        caps.append((BEAUTY, 0xf162a8))
     index = b"".join(words(*entry) for entry in caps) + words(0, 0)
     image[CAP_END:CAP_END+len(index)] = index
     for i, (item, subkey, label, names) in enumerate(controls):
@@ -301,11 +307,37 @@ def install_menu(image: bytearray, labels_text=LABELS, *, film: bool = False,
         key = subkey
     if selector:
         inserts.append((key, fs.KEY, fs.MANAGER, (0x5cb, 0xfc6+len(FILM_LABELS), *([0]*10))))
+    if v118:
+        # 美颜 (BEAUTY=0x494, key=0x63): 挂在 I.Q. 末尾，使用已核实四表全空的 0x63 与 0x0078FC60 洞区
+        check(fb.rd32(orig, 0x173b8fc + BEAUTY_KEY*4) == 0x173c8b4
+              and fb.rd32(orig, 0x173ddac + BEAUTY_KEY*4) == 0x1748448
+              and fb.rd32(orig, 0xc3ec94 + BEAUTY_KEY*4) == 0xc3f2a4
+              and struct.unpack_from("<4I", orig, parent_conv + BEAUTY_KEY*16) == (0x7ffffffe,)*4,
+              f"Reserved Beauty parent key {BEAUTY_KEY:#x}")
+        b_lbl = 0xfc6 + len(BUNDLED_LABELS) + len(ASPECT_LABELS)
+        b_names = (0xfc6 + 2, b_lbl + 1, b_lbl + 2)  # 关 / 自然柔肤 / 柔光磨皮
+        b_choices = b"".join(words(n, 0) for n in range(3)) + words(0x7ffffffe, 0)
+        b_texts = b"".join(words(0, m, m) + bytes(36) for m in b_names) + b"\xff"*48
+        b_child = words(0x42, BEAUTY, 8, 0, iq, BEAUTY_NODE_VA+32, BEAUTY_NODE_VA+32+len(b_choices), 0x395) + b_choices + b_texts
+        check(not any(image[BEAUTY_NODE_VA:BEAUTY_NODE_VA+len(b_child)]) and BEAUTY_NODE_VA+len(b_child) <= 0x78fea0,
+              "Beauty node cave overflow")
+        image[BEAUTY_NODE_VA:BEAUTY_NODE_VA+len(b_child)] = b_child
+        inserts.append((key, BEAUTY_KEY, BEAUTY_NODE_VA, (0x5cb, b_lbl, *([0]*10))))
     vals, displays = ultimate.expand_parent_menu_tables(orig_parent, old_v, old_d, inserts)
-    check(VAL+len(vals) <= disp and disp+len(displays) <= nodes[0], "Parent space")
-    image[VAL:VAL+len(vals)] = vals
-    image[disp:disp+len(displays)] = displays
-    struct.pack_into("<II", image, iq+20, VAL, disp)
+    if v118:
+        # 30 行 + 终止行 = 31 行：vals 放进 0x78fd60 (248 B)，displays 占 0x78d3c0 (1,488 B)
+        vals_va = BEAUTY_NODE_VA + 0x100
+        disp_va = VAL
+        check(vals_va + len(vals) <= 0x78fea0 and disp_va + len(displays) <= nodes[0], "Parent space (v118)")
+        check(not any(image[vals_va:vals_va+len(vals)]), "IQ_VALS_118 cave occupied")
+        image[vals_va:vals_va+len(vals)] = vals
+        image[disp_va:disp_va+len(displays)] = displays
+        struct.pack_into("<II", image, iq+20, vals_va, disp_va)
+    else:
+        check(VAL+len(vals) <= disp and disp+len(displays) <= nodes[0], "Parent space")
+        image[VAL:VAL+len(vals)] = vals
+        image[disp:disp+len(displays)] = displays
+        struct.pack_into("<II", image, iq+20, VAL, disp)
 
     # The fourth word is one-based. A real second word would open a sub-dialog.
     conv = b"".join(words(i, 0x7ffffffe, i, i+1) for i in range(4)) + words(*([0xffff]*4))
@@ -323,6 +355,10 @@ def install_menu(image: bytearray, labels_text=LABELS, *, film: bool = False,
         wr_u32(image, ultimate.SEG0_CONV_INDEX_VA + item*4, table, 0, "conversion")
         wr_u32(image, ultimate.SEG0_NVRAM_READ_TBL + (item-1)*4, READ_ENTRY+1, 0xc10a80, "getter")
         wr_u32(image, ultimate.SEG0_NVRAM_WRITE_TBL + (item-1)*4, WRITE_ENTRY+1, 0xc06014, "setter")
+    if v118:
+        check(fb.rd32(image, 0x172c570 + (BEAUTY-9)*4) == 0x1733884, "Expected generic beauty dispatch")
+        check(fb.rd32(image, 0x1734ea8 + (BEAUTY-13)*4) == 0x173a6e0, "Expected generic beauty readback")
+        wr_u32(image, ultimate.SEG0_CONV_INDEX_VA + BEAUTY*4, CONV3, 0, "beauty conversion")
 
 
 def checksum(data: bytes) -> int:
@@ -727,12 +763,12 @@ def build_aspect_gvff(stock: bytes, size_ch: str, ratio_text: str) -> bytes:
     return blob
 
 
-def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> tuple[bytes, list[tuple[int, bytes]]]:
-    """在 v1.1.8 中安装统一 15 项图像尺寸画幅（含 6 个 150×42 原生 GVFF 图标与 status_240，零触碰 0xD52CD0）。"""
+def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> tuple[bytes, list[tuple[int, bytes]], dict[str, int]]:
+    """在 v1.1.8 中安装统一 15 项图像尺寸画幅 + 美颜跳板/jpeg_gate_v118（零触碰 0xD52CD0）。"""
     # 硬断言 AF 坐标系函数 0x00D52CD0 与原厂完全一致
     check(target[0xd52cd0:0xd52d28] == stock[0xd52cd0:0xd52d28], "0x00D52CD0 must remain stock")
 
-    # 1. 编译 seg2 统一画幅模块 (aspect_menu.S @ 0x02D63100) 与 seg0 跳板 (seg0_aspect.S @ 0x00E78D04)
+    # 1. 编译 seg2 统一画幅与美颜模块 (aspect_menu.S @ 0x02D63100) 与 seg0 跳板 (seg0_aspect.S @ 0x00E78D04)
     check(not any(target[ASPECT_CODE:ASPECT_LIMIT]), "ASPECT_CODE cave occupied")
     seg2_code, m_ptrs = compile_arm_module(zig, "aspect_menu.S", ASPECT_CODE, dict(
         stock_d1_240=0x1730710, stock_d2_240=0x1737588, d2_exit=0x173a71c,
@@ -741,19 +777,28 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> tuple[byt
         osd_get_x=0x2698330, osd_get_y=0x26983a4, osd_get_w=0x26984a0, osd_get_h=0x2698534,
         osd_draw=0x265affc, osd_exit=0x1b21d04, osd_legacy_6524=0x1b21bbc,
         crop_ret=0x00d505dc, crop_stock=0x00d50538, crop_full=0x00d505c0, crop_zero_x=0x00d505d4,
-    ), ("magic", "d1_size", "d2_size", "status_240", "osd_aspect", "crop_65", "crop_43", "map_h65", "map_w43"))
+        beauty_persist_addr=BEAUTY_PERSIST, beauty_record_offset=BEAUTY_OFFSET,
+        legacy_persist_addr=PERSIST, journal_fn=0x00d420fc,
+        setter_ret0=0x00c066ac, setter_ret1=0x00c06790,
+        status_addr=STATUS, core_ready_magic=CORE_READY,
+        photo_effects_entry=BUNDLE_CODE_118+1, jpeg_resume=JPEG+4,
+    ), ("magic", "d1_size", "d2_size", "status_240", "osd_aspect", "crop_65", "crop_43", "map_h65", "map_w43",
+        "beauty_get", "beauty_set", "jpeg_gate_v118"))
     check(len(seg2_code) <= ASPECT_LIMIT - ASPECT_CODE, f"aspect_menu overflow: {len(seg2_code)}")
     check(fb.rd32(seg2_code, 0) == ASPECT_MAGIC, "Unexpected aspect_menu magic")
 
     seg0_code, s_ptrs = compile_arm_module(zig, "seg0_aspect.S", 0x00e78d04, dict(
         crop_stock=0xd50538, h_ret=0xd508e0, d4f44c_ret=0xd4f450, w_ret=0xd507c8,
-        seg2_magic_addr=m_ptrs["magic"], seg2_crop65=m_ptrs["crop_65"],
-        seg2_crop43=m_ptrs["crop_43"], seg2_map_h65=m_ptrs["map_h65"], seg2_map_w43=m_ptrs["map_w43"],
-    ), ("crop_32", "crop_169", "h_hook", "d4f44c_hook", "w_hook"))
+        seg2_magic_addr=m_ptrs["magic"],
+    ), ("crop_32", "crop_169", "h_hook", "d4f44c_hook", "w_hook", "beauty_get_tramp", "beauty_set_tramp"))
     check(len(seg0_code) <= 0xe78e64 - 0xe78d04, f"seg0_aspect overflow: {len(seg0_code)}")
 
     target[ASPECT_CODE:ASPECT_CODE+len(seg2_code)] = seg2_code
     target[0xe78d04:0xe78e64] = seg0_code.ljust(0xe78e64 - 0xe78d04, b"\x00")
+
+    # 挂载美颜 NVRAM 读写跳板 (seg0 只读表 -> seg0_aspect.S -> seg2 校验魔数后执行)
+    wr_u32(target, ultimate.SEG0_NVRAM_READ_TBL + (BEAUTY-1)*4, s_ptrs["beauty_get_tramp"], 0xc10a80, "beauty getter")
+    wr_u32(target, ultimate.SEG0_NVRAM_WRITE_TBL + (BEAUTY-1)*4, s_ptrs["beauty_set_tramp"], 0xc06014, "beauty setter")
 
     # 2. 更新 seg0 裁剪/宽高表钩子 & 放宽 item=0x4b setter 上限 (0..3)
     wr_u32(target, 0x00d5050c, fb.enc_b(0x00d5050c, s_ptrs["crop_32"]), 0xea04a213, "crop 3:2")
@@ -841,7 +886,7 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> tuple[byt
     help_va = MSG + (0xfba - 0xf75)*66
     new_help = build_msg_ext_entry("请从图像尺寸直接选4:3或65:24 录像无影响", (0, 0, 30, 36, 48))
     target[help_va:help_va+66] = new_help
-    return seg2_code, icon_chunks
+    return seg2_code, icon_chunks, m_ptrs
 
 
 def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -> tuple[bytes, bytes, int]:
@@ -867,7 +912,7 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
                                      bundle_code=b_code, bundle_end=b_end)
     target = bytearray(before)
     install_menu(target, BUNDLED_LABELS, film=True, v118=v118)
-    seg2_aspect, aspect_icons = install_aspect_v118(target, stock, zig) if v118 else (b"", [])
+    seg2_aspect, aspect_icons, aspect_ptrs = install_aspect_v118(target, stock, zig) if v118 else (b"", [], {})
     install_entries(target, setter)
     # Seg1 is writable but still non-executable at B1. Leave both handlers
     # native until the application has completed its own memory setup.
@@ -894,7 +939,8 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
         target[TONES:TONES+6144] = module[1024:]
     target[GET_BODY:GET_BODY+len(data)] = data
     target[STATUS:STATUS+8] = words(READY, CORE_READY)
-    wr_u32(target, JPEG, fb.enc_b(JPEG, gate), 0xe92d4800, "UniJpeg")
+    jpeg_entry = aspect_ptrs["jpeg_gate_v118"] if v118 else gate
+    wr_u32(target, JPEG, fb.enc_b(JPEG, jpeg_entry), 0xe92d4800, "UniJpeg")
 
     # B1 installs the executable part of seg1 before it becomes read-only.
     # No image processing until B2 has fully installed the lookup tables.
@@ -921,10 +967,12 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
         h2.extend([(TONES2_118, module[1024+4096:]),
                    (ASPECT_ICON_TABLE_VA, bytes(target[ASPECT_ICON_TABLE_VA:ASPECT_ICON_TABLE_VA+72])),
                    *aspect_icons,
-                   (MSG, bytes(target[MSG:MSG+(81+len(BUNDLED_LABELS)+len(ASPECT_LABELS))*66])),
+                   (MSG, bytes(target[MSG:MSG+(81+len(BUNDLED_LABELS)+len(ASPECT_LABELS)+len(BEAUTY_LABELS))*66])),
                    (TONES_118, module[1024:1024+4096]),
                    (LIGHT, module[:1024]),
                    (SIZE_VALS, bytes(target[SIZE_VALS:CAP15+192])),
+                   (BEAUTY_NODE_VA, bytes(target[BEAUTY_NODE_VA:BEAUTY_NODE_VA+504])),
+                   (VAL, bytes(target[VAL:VAL+1488])),
                    (CAP_INDEX_240_ENTRY, bytes(target[CAP_INDEX_240_ENTRY:CAP_INDEX_240_ENTRY+8])),
                    (STATUS, words(READY, CORE_READY))])
     else:

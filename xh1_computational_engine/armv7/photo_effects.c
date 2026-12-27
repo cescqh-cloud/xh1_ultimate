@@ -507,18 +507,129 @@ static void leak_edge(u8 *base, int stride, int w, int h, int mode, int style, u
 }
 #endif
 
+#ifdef FILM_FX
+/* 独立洁净室行带保边美颜（零外部代码，仅复用现有 3,080 B GRID）。
+ * 水平每 4 个像素对 (8 px) 采样 1 点亮度均值，3 行滚动缓冲 = 3 × 768 = 2,304 B。 */
+#define BEAUTY_STRIDE 768
+_Static_assert(3 * BEAUTY_STRIDE <= 0xc08, "beauty scratch overflow");
+
+static void skin_beauty(u8 *base, int stride, int w, int h, int level) {
+    int cw = (w + 7) >> 3;
+    if (cw > BEAUTY_STRIDE) cw = BEAUTY_STRIDE;
+    int edge_lim = level == 2 ? 36 : 28;
+    int blend_k = level == 2 ? 176 : 120;
+    int lift_k = level == 2 ? 22 : 12;
+    int cb_add = level == 2 ? 2 : 1;
+    int glow_k = level == 2 ? 28 : 0;
+
+    for (int y = 0; y < h; ++y) {
+        if (y == 0) {
+            for (int r = 0; r < 3 && r < h; ++r) {
+                prepare(base + r * stride, 2 * w);
+                u8 *g = GRID + (r % 3) * BEAUTY_STRIDE;
+                const u8 *src = base + r * stride;
+                for (int cx = 0; cx < cw; ++cx) {
+                    int px = cx << 3;
+                    int sum = 0;
+                    for (int k = 0; k < 4; ++k) {
+                        int sx = min(w - 2, px + k * 2);
+                        sum += src[sx * 2] + src[sx * 2 + 1];
+                    }
+                    g[cx] = (u8)((sum + 4) >> 3);
+                }
+            }
+        } else if (y + 1 < h) {
+            int nr = y + 1;
+            prepare(base + nr * stride, 2 * w);
+            u8 *g = GRID + (nr % 3) * BEAUTY_STRIDE;
+            const u8 *src = base + nr * stride;
+            for (int cx = 0; cx < cw; ++cx) {
+                int px = cx << 3;
+                int sum = 0;
+                for (int k = 0; k < 4; ++k) {
+                    int sx = min(w - 2, px + k * 2);
+                    sum += src[sx * 2] + src[sx * 2 + 1];
+                }
+                g[cx] = (u8)((sum + 4) >> 3);
+            }
+        }
+
+        const u8 *gp = GRID + (max(0, y - 1) % 3) * BEAUTY_STRIDE;
+        const u8 *gc = GRID + (y % 3) * BEAUTY_STRIDE;
+        const u8 *gn = GRID + (min(h - 1, y + 1) % 3) * BEAUTY_STRIDE;
+        u8 *row = base + y * stride;
+        prepare(row, 2 * w);
+        int dirty = 0;
+
+        for (int x = 0; x < w; x += 2) {
+            u8 *p = row + x * 2;
+            int cb = p[2], cr = p[3];
+            /* 非肤色快速早退：确保背景、蓝天、文字 100% 比特无损 */
+            if (cb < 82 || cb > 128 || cr < 132 || cr > 174) continue;
+            int y0 = p[0], y1 = p[1];
+            int ym = (y0 + y1 + 1) >> 1;
+            if (ym < 48 || ym > 248) continue;
+
+            int sd = 5 * __builtin_abs(cb - 108) + 6 * __builtin_abs(cr - 150);
+            if (sd >= 140) continue;
+            int sw = sd <= 72 ? 255 : ((140 - sd) * 255) / 68;
+            if (ym < 72) sw = (sw * (ym - 48)) / 24;
+            else if (ym > 230) sw = (sw * (248 - ym)) / 18;
+            if (sw <= 0) continue;
+
+            int cx = x >> 3;
+            int c0 = max(0, cx - 1), c2 = min(cw - 1, cx + 1);
+            int y_ref = (gp[cx] + gn[cx] + gc[c0] + gc[c2] + 4 * gc[cx] + 4) >> 3;
+
+            int prev_y0 = x > 0 ? p[-3] : y0;
+            int next_y1 = x + 2 < w ? p[4] : y1;
+            int loc0 = (prev_y0 + 2 * y0 + y1 + 2 * y_ref + 3) / 6;
+            int loc1 = (y0 + 2 * y1 + next_y1 + 2 * y_ref + 3) / 6;
+
+            int d0 = loc0 - y0, ad0 = __builtin_abs(d0);
+            if (ad0 < edge_lim) {
+                int ew = ((edge_lim - ad0) * 255) / edge_lim;
+                int w0 = (sw * ew * blend_k) >> 16;
+                y0 += (d0 * w0 + 128) >> 8;
+            }
+            int d1 = loc1 - y1, ad1 = __builtin_abs(d1);
+            if (ad1 < edge_lim) {
+                int ew = ((edge_lim - ad1) * 255) / edge_lim;
+                int w1 = (sw * ew * blend_k) >> 16;
+                y1 += (d1 * w1 + 128) >> 8;
+            }
+
+            /* 中间调通透提亮 + 档位 2 柔光漫射 */
+            int t0 = (lift_k * ((sw * (255 - y0)) >> 8)) >> 8;
+            int t1 = (lift_k * ((sw * (255 - y1)) >> 8)) >> 8;
+            if (glow_k && y_ref > 152) {
+                int gl = ((y_ref - 152) * glow_k * sw) >> 16;
+                t0 += ((255 - y0) * gl + 128) >> 8;
+                t1 += ((255 - y1) * gl + 128) >> 8;
+            }
+            p[0] = (u8)min(255, max(0, y0 + t0));
+            p[1] = (u8)min(255, max(0, y1 + t1));
+            p[2] = (u8)min(255, cb + ((cb_add * sw + 128) >> 8));
+            dirty = 1;
+        }
+        if (dirty) clean(row, 2 * w);
+    }
+}
+#endif
+
 __attribute__((section(".text.entry")))
 void photo_effects(const Frame *desc, u32 flags) {
     int level = flags & 3, halo = (flags >> 4) & 3, stamp = flags >> 8;
     if (halo && __atomic_load_n(FX_READY, __ATOMIC_ACQUIRE) != 1) halo = 0;
 #ifdef FILM_FX
-    int grain = flags >> 13, leak = (flags >> 2) & 3;
+    int grain = (flags >> 13) & 7, leak = (flags >> 2) & 3;
     int style = (flags >> 10) & 7, rate = (flags >> 6) & 3;
+    int beauty = (flags >> 16) & 3;
     stamp &= 3;
-    if (grain > 4 || style > 4 || leak > 2 || rate > 2 || stamp > 2) return;
+    if (grain > 4 || style > 4 || leak > 2 || rate > 2 || stamp > 2 || beauty > 2) return;
     /* Stock property 0x2f. Only run silver when Fuji grain is explicitly OFF. */
     if (grain && *(volatile u8 *)STOCK_GRAIN != 2) grain = 0;
-    if ((!level && !stamp && !halo && !grain && !leak) ||
+    if ((!level && !stamp && !halo && !grain && !leak && !beauty) ||
 #else
     if ((!level && !stamp && !halo) || (flags & 0xcc) || stamp > 2 ||
 #endif
@@ -536,6 +647,7 @@ void photo_effects(const Frame *desc, u32 flags) {
     if (halo) halation(base, 2*s, w, h, halo);
     if (level) black_mist(base, 2*s, w, h, level*36);
 #ifdef FILM_FX
+    if (beauty) skin_beauty(base, 2*s, w, h, beauty);
     if (leak || grain) {
         u32 seed = frame_seed();
         if (leak && !((seed>>1) & ((1u<<rate)-1)))

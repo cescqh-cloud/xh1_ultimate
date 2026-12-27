@@ -7,11 +7,17 @@
 .syntax unified
 .arm
 .section .text,"ax"
-.global packet, magic, d1_size, d2_size, status_240, osd_aspect, crop_65, crop_43, map_h65, map_w43
+.global packet, magic, d1_size, d2_size, status_240, osd_aspect, crop_65, crop_43, map_h65, map_w43, beauty_get, beauty_set, jpeg_gate_v118
 
 packet:
 magic:
-    .word 0x41535038        /* 'ASP8' - seg0 跨段校验魔数 */
+    .word 0x41535038        /* +0x00 'ASP8' - seg0 跨段校验魔数 */
+    b crop_65               /* +0x04 */
+    b crop_43               /* +0x08 */
+    b map_h65               /* +0x0C */
+    b map_w43               /* +0x10 */
+    b beauty_get            /* +0x14 */
+    b beauty_set            /* +0x18 */
 
 /* D1: 入口时 r4=0x240, r5=ui_val (0..14)。必须保留 r4, r6, r7, r8, sb, sl, fp, lr。 */
 d1_size:
@@ -337,4 +343,123 @@ map_w43:
     cmp r0, ip
     movweq r0, #0x0a70
     bx lr
+/* beauty_get: 独立读取 0x01388184 ('BY' = 0x5942 校验，合法 0..2，非法 fail-closed 返回 0) */
+beauty_get:
+    movs r0, #0
+    cmp r2, #0
+    popne {r3, r4, fp, pc}
+    ldr r1, =beauty_persist_addr
+    ldr r1, [r1]
+    uxth r3, r1
+    eor r4, r3, r1, lsr #16
+    movw r1, #0x5942
+    cmp r4, r1
+    bne bg_ret
+    cmp r3, #2
+    movls r0, r3
+bg_ret:
+    pop {r3, r4, fp, pc}
+
+/* beauty_set: 独立写入 0x01388184，脏字归零自愈；journal 成功跳 0x00C06790 返回 1 */
+beauty_set:
+    cmp r5, #0
+    bne bset_ret0
+    cmp r7, #1
+    moveq r4, #0
+    cmp r4, #2
+    bhi bset_ret0
+    ldr r1, =beauty_persist_addr
+    ldr r1, [r1]
+    uxth r0, r1
+    eor r2, r0, r1, lsr #16
+    movw r3, #0x5942
+    cmp r2, r3
+    bne bset_zero
+    cmp r0, #2
+    bls bset_cmp
+bset_zero:
+    mov r0, #0              /* 脏字归零自愈 */
+bset_cmp:
+    cmp r4, r0
+    beq bset_ret0
+    eor r2, r4, r3
+    orr r3, r4, r2, lsl #16
+    str r3, [sp, #12]
+    add r0, sp, #12
+    str r0, [sp]
+    mov r1, #4
+    str r1, [sp, #4]
+    ldr r2, =beauty_record_offset
+    str r2, [sp, #8]
+    mov r0, sp
+    ldr ip, =journal_fn
+    blx ip
+    cmp r0, #0
+    ldreq pc, =setter_ret1
+bset_ret0:
+    ldr pc, =setter_ret0
+
+/* jpeg_gate_v118: 接管 0x0179A130，合并旧 PERSIST (16-bit) 与美颜 (bits 17:16) 调入 photo_effects */
+jpeg_gate_v118:
+    push {r0-r12, lr}
+    mov r4, r0              /* 保存 Frame* */
+    ldr r2, =status_addr
+    ldr r3, [r2, #4]
+    ldr r1, =core_ready_magic
+    cmp r3, r1
+    bne jg_skip
+    /* 校验 Frame* 地址范围 */
+    lsrs r2, r4, #24
+    beq jg_skip
+    cmp r2, #0xef
+    bhi jg_skip
+    /* 读取并校验旧 16-bit 五效果记录 (0x01388180) */
+    ldr r1, =legacy_persist_addr
+    ldr r1, [r1]
+    uxth r5, r1
+    movw r2, #0xfccc
+    tst r2, r5
+    movw r2, #0x5846
+    addne r2, r2, #1
+    eor r3, r5, r1, lsr #16
+    cmp r3, r2
+    movne r5, #0
+    bne jg_chk_beauty
+    and r2, r5, r5, lsr #1
+    movw r3, #0x144
+    tst r2, r3
+    movne r5, #0
+    bne jg_chk_beauty
+    ubfx r2, r5, #10, #3
+    cmp r2, #4
+    movhi r5, #0
+    movw r3, #0xa000
+    cmpls r5, r3
+    movhs r5, #0
+jg_chk_beauty:
+    /* 读取并校验美颜记录 (0x01388184) */
+    ldr r1, =beauty_persist_addr
+    ldr r1, [r1]
+    uxth r6, r1
+    eor r3, r6, r1, lsr #16
+    movw r2, #0x5942
+    cmp r3, r2
+    bne jg_bad_beauty
+    cmp r6, #2
+    bls jg_run
+jg_bad_beauty:
+    mov r6, #0
+jg_run:
+    orr r1, r5, r6, lsl #16
+    cmp r1, #0
+    beq jg_skip
+    dmb ish
+    isb
+    mov r0, r4
+    ldr ip, =photo_effects_entry
+    blx ip
+jg_skip:
+    pop {r0-r12, lr}
+    push {fp, lr}
+    ldr pc, =jpeg_resume
 .ltorg
