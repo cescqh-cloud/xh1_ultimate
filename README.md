@@ -49,4 +49,5 @@
 - **[justjake/fujimod](https://github.com/justjake/fujimod)** & **[FujiMod Recovery](https://fujimod.com/recovery/)**：SD 启动方案与工具链。
 - **[johnborillo/xt3-cfw](https://github.com/johnborillo/xt3-cfw)** & **[0x5ea000000/xt3-cfw](https://github.com/0x5ea000000/xt3-cfw)**：富士自定义固件与胶片模拟研究。
 - **[tiredboffin/fffw](https://github.com/tiredboffin/fffw)**：富士 DAT 解包与格式研究。
+- **[xp3-eros-lab/Xp3-EROS](https://github.com/xp3-eros-lab/Xp3-EROS)**：感谢其公开分享 X-Pro3 的 SD 卡 RAM-only 启动、胶片模拟与机内影像算法研究，为富士相机跨机型研究提供参考。
 - 富士官方固件：X-H1 2.15 和 GFX 50S 4.52。
