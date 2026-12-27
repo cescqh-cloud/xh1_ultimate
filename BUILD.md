@@ -79,6 +79,28 @@ python build_fastboot.py --stock-sd "stock_sd" --fwup-dat "FWUP0015.DAT" --targe
 python scripts/verify_fastboot_grip.py sd_hn_control/ffboot.bin sd_hn_fastboot/ffboot.bin
 ```
 
+## 构建 v1.1.8 测试版（五效果 + 统一 15 项画幅）
+
+基于 `v1.1.7` 29 档官方快启底包 `X-H1_2.15_Ultimate_v1.1.7_fastboot.zip`（`ffboot.bin` SHA-256 `36a47388...`）与原厂 `stock_sd/ffboot.bin`，使用 Zig 0.15.2 工具链编译并生成 `212 KiB (0x35000)` 双文件测试包（输出目录必须位于源码树之外）。
+
+```powershell
+python build_photo_effects.py `
+  --base "X-H1_2.15_Ultimate_v1.1.7_fastboot.zip" `
+  --stock-sd "stock_sd" `
+  --out "..\out_v118" `
+  --v118
+```
+
+运行全链 7 项离线 ARM / Unicorn 验收（含脏 RAM 回放、菜单冲突审计、全效果双向切换、15 项画幅矩阵、OSD 遮幅与 4:3 / 65:24 渲染联动）：
+
+```powershell
+$env:XH1_BASE = "X-H1_2.15_Ultimate_v1.1.7_fastboot.zip"
+$env:XH1_FAST = "..\out_v118\ffboot.bin"
+python -B -X utf8 -m unittest -v scripts.verify_v118
+```
+
+详见 [v1.1.8-beta 发布说明](docs/releases/v1.1.8.md)。
+
 [日光实验版范围、对照测试与回退方法](docs/research/hn-daylight-test.md)
 
 ## v1.1.4 历史构建记录

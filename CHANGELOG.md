@@ -5,6 +5,18 @@
 
 ---
 
+## v1.1.8-beta · 五效果修复、F-Log 冲突迁移与统一 15 项画幅（2026-12-27，离线通过 / 真机待测）
+
+> 基于 `v1.1.7` 29 档纯净快启基座构建（`212 KiB / 0x35000`，`FX18ARM1`），仅本地提交测试，**暂未推送远端或发布 GitHub Release**。
+
+- **修复漏光与时间水印（两档均）关不掉**：剥离 Stage-A 漏写 `CONV3` 首尾 6 字节的冗余 hunk `(0x10ecf48, 0x3a)` 并全量写入 `CONV3..CONV4 / CONV5 / CONV15`；`photo_dispatch.S` 支持脏 `PERSIST` 写路径自愈（读路径继续 fail-closed）；修正 `set_item` 写日志成功后返回 `1`（`0x00C06790`）。
+- **F-Log 冲突迁移与热启加固**：`I.Q.` F-Log 父菜单键从非空闲 `0xF2` 迁移至四表全空 `0x5A`，并对 `0x5A`、`0x5C..0x62`、`0x142` 做四表空闲断言；修复 B3 `ASPECT_CODE` 末尾 `0x00` 字节被 `extract_hunks()` 截断的热启 Data Abort 隐患；保持 `0x00D52CD0` AF 坐标系原厂未改与 `SEG0_RO / SEG1_RO` 权限保护。
+- **统一 15 项图像尺寸画幅**：`I.Q.` 与 `Q` 菜单共用扩展后的 `item=0x240`（`L/M/S × 3:2/16:9/1:1/4:3/65:24`），底层 `0x244` 仅写合法 `1/2/3`，新增 6 档 16px 对齐对称偶像素直出裁剪与 4:3 左右黑边/细白框线 + 65:24 上下黑边，录像 `0x2C` 与未就绪态 100% 透传。
+- **引擎与布局**：`TONES` 拆分为 `TONES_118 (0x00783200)` 与 `TONES2_118 (0x00780400)` 以容纳 114 条 `MSG_EXT` 词条，五效果内核在 `4:3` 与 `65:24` 帧下验证联动正常；未混入未验证的 OpenGate 或美颜补丁。
+- **验证状态**：`scripts/verify_v118.py` **7/7 全链离线 ARM / Unicorn 验收通过**（含 `0xFF`/`0xA5` 脏 RAM 回放）；`ffboot.bin` SHA-256 `0fd2ae02...`，待真机复测。
+
+[发布和升级说明](docs/releases/v1.1.8.md) · [美颜算法研究](docs/research/beauty-slim/README.md)
+
 ## v1.1.7 · 29 档纯净极速正式版（2026-12-23）
 
 - **完整 29 款胶片模拟**：基于纯净 `v117_29_baseline` 基座恢复理光 5 款独立模拟，共 16 款原厂 + 13 款扩展（`FORTE CHROME`、`CLASSIC Neg.`、`NOSTALGIC Neg.`、`REALA ACE`、`PORTRA 400`、`ETERNA BLEACH BYPASS`、`POSITIVE FILM`、`RICOH NEGATIVE`、`RICOH VIVID`、`RICOH RETRO`、`RICOH STANDARD`、`RICOH B&W`、`HASSELBLAD`）。
