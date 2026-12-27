@@ -7,7 +7,7 @@
 
 ## v1.1.8-beta · 五效果修复、洁净室人像美颜、F-Log 冲突迁移与统一 15 项画幅（2026-12-28，离线通过 / 真机待测）
 
-> 基于 `v1.1.7` 29 档纯净快启基座构建（`216 KiB / 0x36000`，`FX18ARM1`），仅本地提交测试，**暂未推送远端或发布 GitHub Release**。
+> 基于 `v1.1.7` 29 档纯净快启基座构建（`216 KiB / 0x36000`，`FX18ARM1`），已作为 GitHub **`v1.1.8-beta` Pre-release（测试预发布版）**发布，提供 `X-H1_2.15_Ultimate_v1.1.8-beta_fastboot.zip` 与 `X-H1_2.15_Ultimate_v1.1.8-beta_full.zip`；**9/9 离线验收通过，真机待测**，待真机实测通过后再合入 `main` 并发布 `v1.1.8` 正式版。
 
 - **修复漏光与时间水印（两档均）关不掉**：剥离 Stage-A 漏写 `CONV3` 首尾 6 字节的冗余 hunk `(0x10ecf48, 0x3a)` 并全量写入 `CONV3..CONV4 / CONV5 / CONV15`；`photo_dispatch.S` 支持脏 `PERSIST` 写路径自愈（读路径继续 fail-closed）；修正 `set_item` 写日志成功后返回 `1`（`0x00C06790`）。
 - **F-Log 冲突迁移与热启加固**：`I.Q.` F-Log 父菜单键从非空闲 `0xF2` 迁移至四表全空 `0x5A`，并对 `0x5A`、`0x5C..0x62`、`0x63`、`0x142` 做四表空闲断言；修复 B3 `ASPECT_CODE` 末尾 `0x00` 字节被 `extract_hunks()` 截断的热启 Data Abort 隐患；保持 `0x00D52CD0` AF 坐标系原厂未改与 `SEG0_RO / SEG1_RO` 权限保护。
