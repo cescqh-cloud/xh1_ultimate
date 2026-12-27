@@ -7,7 +7,7 @@
 .syntax unified
 .arm
 .section .text,"ax"
-.global packet, magic, d1_size, d2_size, osd_aspect, crop_65, crop_43, map_h65, map_w43
+.global packet, magic, d1_size, d2_size, status_240, osd_aspect, crop_65, crop_43, map_h65, map_w43
 
 packet:
 magic:
@@ -32,13 +32,19 @@ d1_size:
     bhs 1b
     /* slot: 0=3:2, 1=16:9, 2=1:1, 3=4:3, 4=65:24 */
     cmp r1, #3
-    movlo r2, #0            /* xpan = 0: 原厂画幅 */
-    addlo r1, r1, #1        /* aspect = 1/2/3 */
-    moveq r2, #3            /* xpan = 3: 4:3 直出 */
-    moveq r1, #1            /* 底层安全承载 aspect = 3:2 */
+    bhs 1f
+    /* 原厂画幅：若屏幕设置已设为「仅遮幅参考框」(xpan==1) 则保留，仅清除 2/3 直出标志 */
+    movw r3, #0x3f73
+    movt r3, #0x012f
+    ldrb r2, [r3]
+    cmp r2, #1
+    movne r2, #0
+    add r1, r1, #1          /* aspect = 1/2/3 */
+    b 2f
+1:  moveq r2, #3            /* xpan = 3: 4:3 直出 */
     movhi r2, #2            /* xpan = 2: 65:24 直出 */
-    movhi r1, #1            /* 底层安全承载 aspect = 3:2 */
-    /* 保存原厂目标索引 (size*4 + aspect)，再通过 SET_SETTING(0x4b, xpan, 0) 正式写入 */
+    mov r1, #1              /* 底层安全承载 aspect = 3:2 */
+2:  /* 保存原厂目标索引 (size*4 + aspect)，再通过 SET_SETTING(0x4b, xpan, 0) 正式写入 */
     add r5, r1, r0, lsl #2
     mov r0, #0x4b
     mov r1, r2
@@ -49,6 +55,44 @@ d1_size:
 d1_stock:
     pop {r0-r3, ip, lr}
     ldr ip, =stock_d1_240
+    bx ip
+
+/* status_240: 接管 0x0173d1a8 (0x0173c8c8[(0x240-8)*4])
+ * 入口: r5 = r8 = val (0..14 或父行哨兵 0x10), r6 = 0x240, r7 = conv(0x240, val), r4 = 0
+ * 转换至原厂 size*4 + aspect 与 size=0..2 后回跳 stock_status_240_sub (0x01743b40)
+ */
+status_240:
+    cmp r5, #0x10
+    moveq r5, #0x0c
+    moveq r8, #0x0c
+    ldreq ip, =stock_status_240
+    bxeq ip
+    cmp r5, #14
+    ldrhi ip, =stock_status_240
+    bxhi ip
+    mov r0, #0
+    mov r1, r5
+4:  cmp r1, #5
+    subhs r1, r1, #5
+    addhs r0, r0, #1
+    bhs 4b
+    /* 录像模式 (0x2C) 下隐藏新增 4:3 (slot=3) 与 65:24 (slot=4) */
+    cmp r1, #3
+    blo 5f
+    movw r3, #0x0ba8
+    movt r3, #0x0130
+    ldrb r3, [r3]
+    cmp r3, #0x2c
+    moveq r4, #3
+    ldreq ip, =status_240_hide
+    bxeq ip
+5:  cmp r1, #3
+    addlo r1, r1, #1
+    movhs r1, #1
+    add r5, r1, r0, lsl #2
+    mov r8, r5
+    mov r7, r0
+    ldr ip, =stock_status_240_sub
     bx ip
 
 /* D2: 回读当前图像尺寸 0..14。出口写 [fp, #-0x28] 并跳 0x173A71C。 */

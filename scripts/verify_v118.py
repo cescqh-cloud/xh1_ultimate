@@ -89,12 +89,27 @@ class TestV118(unittest.TestCase):
                     (fx.CONV5, 0x60),
                     (fx.CONV15, 0x100),
                     (fx.SIZE_VALS, fx.CAP15 + 192 - fx.SIZE_VALS),
+                    (fx.ASPECT_ICON_TABLE_VA, 72),
                     (fx.STATUS, 8),
                     (fx.LIGHT, 1024),
                     (fx.TONES_118, 4096),
                     (fx.TONES2_118, 2048),
                     (fx.ASPECT_CODE, aspect_len),
                 ]
+                aspect_icon_spans = []
+                for k in range(6):
+                    icon_va = fb.rd32(self.boot, fx.ASPECT_ICON_TABLE_VA + k * 12 + 8)
+                    self.assertTrue((0x61ad88 <= icon_va < 0x61b148) or (0x780c00 <= icon_va < 0x78f4b0), hex(icon_va))
+                    from patch_xh1_film_suite import encode_gvff, parse_gvff
+                    raw_span = self.boot[icon_va : icon_va + 2048]
+                    hdr_sz, n_paths, n_paints = struct.unpack_from("<3I", raw_span, 0x10)
+                    pos = hdr_sz + n_paints * 36
+                    for _ in range(n_paths):
+                        n_cmds, coord_b = struct.unpack_from("<2I", raw_span, pos + 44)
+                        pos += 52 + ((n_cmds + 4) & ~3) + coord_b
+                    parse_gvff(raw_span[:pos])
+                    aspect_icon_spans.append((icon_va, pos))
+                dirty_ranges.extend(aspect_icon_spans)
                 for addr, length in dirty_ranges:
                     uc.mem_write(addr, bytes([fill]) * length)
                 calls = []
@@ -132,6 +147,11 @@ class TestV118(unittest.TestCase):
                 self.assertEqual(uc.mem_read(fx.TONES2_118, 2048), self.boot[fx.TONES2_118:fx.TONES2_118 + 2048])
                 self.assertEqual(uc.mem_read(fx.ASPECT_CODE, aspect_len),
                                  self.boot[fx.ASPECT_CODE:fx.ASPECT_CODE + aspect_len])
+                self.assertEqual(uc.mem_read(fx.ASPECT_ICON_TABLE_VA, 72),
+                                 self.boot[fx.ASPECT_ICON_TABLE_VA:fx.ASPECT_ICON_TABLE_VA + 72])
+                for icon_va, icon_len in aspect_icon_spans:
+                    self.assertEqual(uc.mem_read(icon_va, icon_len),
+                                     self.boot[icon_va:icon_va + icon_len])
                 self.assertEqual(uc.mem_read(fx.STATUS, 8), fx.words(fx.READY, fx.CORE_READY))
         # Stage A 不得保留旧冗余 (0x10ecf48, 0x3a)
         ptrs = sorted(struct.unpack_from("<4I", self.mini, fb.TBL_PTRS_VA))
@@ -221,7 +241,8 @@ class TestV118(unittest.TestCase):
                     self.assertEqual(p.call(0x173a758, 0x16, 0x16, 0x42, item), target)
 
     def test_05_unified_15_aspect_menu_and_geometry(self):
-        # I.Q. 与 Q 菜单同时指向新 15 项 vals/disp；原厂 9 项与 stock 一致，新增 6 项均非空可解析
+        # I.Q. 与 Q 菜单同时指向新 15 项 vals/disp；原厂 9 项与 stock 一致，新增 6 项均配 150×42 原生 GVFF 图标与文字
+        from patch_xh1_film_suite import parse_gvff
         for node in (fx.IQ_SIZE_NODE, fx.Q_SIZE_NODE):
             self.assertEqual(fb.rd32(self.live, node + 20), fx.SIZE_VALS)
             self.assertEqual(fb.rd32(self.live, node + 24), fx.SIZE_DISP)
@@ -234,7 +255,23 @@ class TestV118(unittest.TestCase):
                     orig = sz * 3 + slot
                     self.assertEqual(entry, self.stock[fx.OLD_SIZE_DISP + orig * 48 : fx.OLD_SIZE_DISP + (orig + 1) * 48])
                 else:
-                    mid = fb.rd32(entry, 4)
+                    k = sz * 2 + (slot - 3)
+                    ico_id = fb.rd32(entry, 4)
+                    mid = fb.rd32(entry, 8)
+                    self.assertEqual(ico_id, fx.ASPECT_ICON_FIRST + k)
+                    self.assertEqual(call(lbl_uc, 0x02a00010, ico_id, 0), 150)
+                    # 验证 ICO_EXT 描述符与 GVFF 完整性
+                    ext_off = fx.ASPECT_ICON_TABLE_VA + k * 12
+                    w, h, mode, icon_va = struct.unpack_from("<HHII", self.live, ext_off)
+                    self.assertEqual((w, h, mode), (150, 42, 1))
+                    self.assertEqual(self.live[icon_va:icon_va+4], b"GVFF")
+                    hdr_sz, n_paths, n_paints = struct.unpack_from("<3I", self.live, icon_va + 0x10)
+                    pos = icon_va + hdr_sz + n_paints * 36
+                    for _ in range(n_paths):
+                        n_cmds, coord_b = struct.unpack_from("<2I", self.live, pos + 44)
+                        pos += 52 + ((n_cmds + 4) & ~3) + coord_b
+                    g = parse_gvff(self.live[icon_va:pos])
+                    self.assertEqual(len(g["paths"]), 2)
                     va = call(lbl_uc, 0x029ffe98, mid, 0)
                     self.assertTrue(0x781400 <= va < 0x783200, (idx, hex(mid), hex(va)))
                     self.assertNotEqual(self.live[va], 0, (idx, hex(mid)))
@@ -246,11 +283,20 @@ class TestV118(unittest.TestCase):
             mu.reg_write(UC_ARM_REG_PC, mu.reg_read(UC_ARM_REG_LR))
         for fn in (0xc48d88, 0xc48eb4, 0xc47794, 0xc370e4):
             p.uc.hook_add(UC_HOOK_CODE, stub_notify, begin=fn, end=fn)
-        # 校验权限表 0..14
+        # 校验权限表 0..14 与 status_240 全 15 项可见性（核心真机回归：L/M/S 全部返回 0，无隐藏/无越界）
         for v in range(15):
             for mode in (0x21, 0x22, 0x23, 0x24):
                 self.assertEqual(p.call(0xc13a84, mode, 0x240, v), 1, (mode, v))
         self.assertEqual(p.call(0xc13a84, 0x2c, 0x240, 0), 1)
+        p.uc.mem_write(0x1300ba8, bytes([0x21]))
+        for v in range(15):
+            self.assertEqual(p.call(0x173b870, 0x240, v), 0, f"photo item {v} not visible")
+        self.assertEqual(p.call(0x173b870, 0x240, 0x10), 0, "IQ 0x51 sentinel 0x10 not visible")
+        # 录像模式 (0x2C) 下新增 6 项 (4:3 与 65:24) 自动隐藏 (返回 3)
+        p.uc.mem_write(0x1300ba8, bytes([0x2c]))
+        for v in (3, 4, 8, 9, 13, 14):
+            self.assertEqual(p.call(0x173b870, 0x240, v), 3, f"movie item {v} not hidden")
+        p.uc.mem_write(0x1300ba8, bytes([0x21]))
 
         # 逐项测试 L/M/S × (3:2, 16:9, 1:1, 4:3, 65:24)
         expected_dims = [
@@ -300,6 +346,16 @@ class TestV118(unittest.TestCase):
         self.assertEqual(p.call(0xd50890, 0, 2), 3376)
         self.assertEqual(p.call(0xd50778, 6, 4), 4096)
         self.assertEqual(p.call(0xd50890, 6, 4), 2160)
+
+        # 屏幕设置 XPan「仅遮幅 (保3:2)」(+0xF23==1) 在选原厂 3:2/16:9/1:1 时必须保留
+        uc.mem_write(0x1300ba8, bytes([0x21]))
+        uc.mem_write(0x12f3f73, bytes([1]))
+        p.call(0x172c4dc, 0x240, 0)
+        self.assertEqual(uc.mem_read(0x12f3f73, 1)[0], 1)
+        p.call(0x172c4dc, 0x240, 3)  # 切 4:3 直出 -> 3
+        self.assertEqual(uc.mem_read(0x12f3f73, 1)[0], 3)
+        p.call(0x172c4dc, 0x240, 0)  # 再切回 3:2 -> 0
+        self.assertEqual(uc.mem_read(0x12f3f73, 1)[0], 0)
 
         # seg2 未加载时 (魔数破坏) seg0 必须安全透传原厂 3:2
         uc.mem_write(0x1300ba8, bytes([0x21]))

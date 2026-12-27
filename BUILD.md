@@ -81,7 +81,7 @@ python scripts/verify_fastboot_grip.py sd_hn_control/ffboot.bin sd_hn_fastboot/f
 
 ## 构建 v1.1.8 测试版（五效果 + 统一 15 项画幅）
 
-基于 `v1.1.7` 29 档官方快启底包 `X-H1_2.15_Ultimate_v1.1.7_fastboot.zip`（`ffboot.bin` SHA-256 `36a47388...`）与原厂 `stock_sd/ffboot.bin`，使用 Zig 0.15.2 工具链编译并生成 `212 KiB (0x35000)` 双文件测试包（输出目录必须位于源码树之外）。
+基于 `v1.1.7` 29 档官方快启底包 `X-H1_2.15_Ultimate_v1.1.7_fastboot.zip`（`ffboot.bin` SHA-256 `36a47388...`）与原厂 `stock_sd/ffboot.bin`，使用 Zig 0.15.2 工具链编译并生成 `216 KiB (0x36000)` 双文件测试包（输出目录必须位于源码树之外）。
 
 ```powershell
 python build_photo_effects.py `

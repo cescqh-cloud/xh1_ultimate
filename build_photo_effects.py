@@ -59,7 +59,7 @@ SD_LOADER, SD_CODE, SD_END = LIMIT, 0x33000, 0x37000
 # Keep the whole 200 KiB area for the release loader and its native packets.
 # Two extra preloaded pages are reserved only for bundled photo processing.
 BUNDLE_CODE, BUNDLE_END, BUNDLE_TAG = LIMIT, 0x34000, b"FX17ARM2"
-BUNDLE_CODE_118, BUNDLE_END_118, BUNDLE_TAG_118 = 0x33000, 0x35000, b"FX18ARM1"
+BUNDLE_CODE_118, BUNDLE_END_118, BUNDLE_TAG_118 = 0x34000, 0x36000, b"FX18ARM1"
 FLOG_KEY = 0x5a
 ASPECT_CODE, ASPECT_LIMIT, ASPECT_MAGIC = 0x02d63100, 0x02d63fe0, 0x41535038
 CONV15 = 0x10ecc40
@@ -71,6 +71,17 @@ D1_TABLE, D2_TABLE = 0x0172c570, 0x01734ea8
 XPAN_MAX_CMP = 0x00e78cac
 TONES_118, TONES2_118 = 0x00783200, 0x00780400
 ASPECT_LABELS = ("L 4:3", "L 65:24", "M 4:3", "M 65:24", "S 4:3", "S 65:24")
+ASPECT_ICON_FIRST, ICO_EXT_OLD_MAX, ICO_EXT_NEW_MAX = 0xff000c07, 0x0c06, 0x0c0c
+ASPECT_ICON_TABLE_VA = 0x00781390  # 0x00781000 + (0x0c07 - 0x0bbb) * 12 = 0x00781390 (6 x 12 = 72 B)
+ASPECT_GVFF_CAVES = (
+    (0x00784200, 0x00784880),  # 1,664 B (紧邻 TONES_118 尾部)
+    (0x0078efd0, 0x0078f4b0),  # 1,248 B
+    (0x00780c00, 0x00781000),  # 1,024 B (紧邻 TONES2_118 尾部)
+    (0x0061ad88, 0x0061b148),  #   960 B (原厂 GVFF 段 XIS1 尾部)
+    (0x0078e5c0, 0x0078e8b0),  #   752 B
+)
+STATUS_240_ENTRY, STATUS_240_STOCK, STATUS_240_SUB, STATUS_240_HIDE = 0x0173d1a8, 0x01743adc, 0x01743b40, 0x017485cc
+IQ_51_SENTINEL_VA = 0x0173c2a8
 APP_READY, READY_BODY, READY_END = 0x157a0b8, 0x1b21b48, 0x1b21ba0
 CORE_READY, PAGE_MARKER = 0x35353535, 0x5848314b
 MIST_SUFFIX = MSG + 81*66 + 2*len(LABELS[0])
@@ -631,8 +642,93 @@ SECTIONS {{
     return raw[:stop], dict(zip(entries, ptrs))
 
 
-def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> bytes:
-    """在 v1.1.8 中安装统一 15 项图像尺寸画幅（零单独开关、零覆写 3:2/16:9，零触碰 0xD52CD0）。"""
+def _append_poly(cmds: list[int], coords: list[float], pts: list[tuple[float, float]]) -> None:
+    """向 GVFF 路径追加一个无自交闭合多边形子路径（Even-Odd 填充安全，Y 向上为正）。"""
+    cmds.append(2)
+    cmds.extend([4] * (len(pts) - 1))
+    cmds.append(0)
+    for px, py in pts:
+        coords.extend((float(px), float(py)))
+
+
+def _aspect_glyph_polys(ch: str) -> list[list[tuple[float, float]]]:
+    """无自交单轮廓多边形字形（归一化 [0..1]×[0..1]，y=0 底边，y=1 顶边）。"""
+    if ch == "L":
+        return [[(0.0, 0.0), (0.92, 0.0), (0.92, 0.22), (0.24, 0.22), (0.24, 1.0), (0.0, 1.0)]]
+    if ch == "M":
+        return [[(0.0, 0.0), (0.20, 0.0), (0.20, 0.66), (0.45, 0.26), (0.55, 0.26),
+                 (0.80, 0.66), (0.80, 0.0), (1.0, 0.0), (1.0, 1.0), (0.78, 1.0),
+                 (0.50, 0.52), (0.22, 1.0), (0.0, 1.0)]]
+    if ch == "S":
+        return [[(0.0, 0.0), (0.90, 0.0), (1.0, 0.12), (1.0, 0.48), (0.88, 0.58),
+                 (0.22, 0.58), (0.22, 0.78), (0.98, 0.78), (0.98, 1.0), (0.10, 1.0),
+                 (0.0, 0.88), (0.0, 0.50), (0.12, 0.40), (0.78, 0.40), (0.78, 0.22), (0.0, 0.22)]]
+    if ch == "4":
+        return [
+            [(0.62, 0.0), (0.86, 0.0), (0.86, 0.21), (1.0, 0.21), (1.0, 0.42),
+             (0.86, 0.42), (0.86, 1.0), (0.56, 1.0), (0.0, 0.41), (0.0, 0.21), (0.62, 0.21)],
+            [(0.27, 0.42), (0.62, 0.42), (0.62, 0.81)],
+        ]
+    if ch == "3":
+        return [[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.78), (0.76, 0.78),
+                 (0.76, 0.59), (0.20, 0.59), (0.20, 0.41), (0.76, 0.41), (0.76, 0.22), (0.0, 0.22)]]
+    if ch == "6":
+        return [
+            [(0.0, 0.0), (1.0, 0.0), (1.0, 0.58), (0.22, 0.58), (0.22, 0.78),
+             (0.96, 0.78), (0.96, 1.0), (0.0, 1.0)],
+            [(0.22, 0.20), (0.78, 0.20), (0.78, 0.40), (0.22, 0.40)],
+        ]
+    if ch == "5":
+        return [[(0.0, 0.0), (1.0, 0.0), (1.0, 0.58), (0.22, 0.58), (0.22, 0.78), (1.0, 0.78),
+                 (1.0, 1.0), (0.0, 1.0), (0.0, 0.40), (0.78, 0.40), (0.78, 0.22), (0.0, 0.22)]]
+    if ch == "2":
+        return [[(0.0, 0.0), (1.0, 0.0), (1.0, 0.22), (0.22, 0.22), (0.22, 0.40), (1.0, 0.40),
+                 (1.0, 1.0), (0.0, 1.0), (0.0, 0.78), (0.78, 0.78), (0.78, 0.58), (0.0, 0.58)]]
+    if ch == ":":
+        return [
+            [(0.28, 0.64), (0.72, 0.64), (0.72, 0.84), (0.28, 0.84)],
+            [(0.28, 0.16), (0.72, 0.16), (0.72, 0.36), (0.28, 0.36)],
+        ]
+    raise ValueError(f"Unsupported aspect glyph: {ch!r}")
+
+
+def build_aspect_gvff(stock: bytes, size_ch: str, ratio_text: str) -> bytes:
+    """以原厂 0x7c9 (150×42) 为模板生成无自交单轮廓原生画幅 GVFF 图标。"""
+    from patch_xh1_film_suite import encode_gvff, parse_gvff
+    _, _, _, ptr = struct.unpack_from("<HHII", stock, 0x00369688 + 0x7c9 * 12)
+    g = ultimate._parse_gvff_at(stock, ptr)
+    cmds: list[int] = []
+    coords: list[float] = []
+    # 左侧大号 L/M/S (x=6..28, y=-35..-7)
+    _sx0, _sy0, _sw, _sh = 6.0, -35.0, 22.0, 28.0
+    for poly in _aspect_glyph_polys(size_ch):
+        _append_poly(cmds, coords, [(_sx0 + px * _sw, _sy0 + py * _sh) for px, py in poly])
+    # 竖分隔细线 (x=34..36, y=-33..-9)
+    _append_poly(cmds, coords, [(34.0, -33.0), (36.0, -33.0), (36.0, -9.0), (34.0, -9.0)])
+    # 右侧比例文字 (4:3 或 65:24)
+    if ratio_text == "4:3":
+        cw, gap, x = 18.0, 6.0, 44.0
+        col_w = {":": 8.0}
+    else:
+        cw, gap, x = 15.0, 4.0, 42.0
+        col_w = {":": 6.0}
+    ry_bot, ry_h = -33.0, 24.0
+    for ch in ratio_text:
+        w = col_w.get(ch, cw)
+        for poly in _aspect_glyph_polys(ch):
+            _append_poly(cmds, coords, [(x + px * w, ry_bot + py * ry_h) for px, py in poly])
+        x += w + gap
+    check(x <= 148.0, f"Aspect GVFF overflow for {size_ch} {ratio_text}: x={x}")
+    g["paths"][1]["cmds"] = cmds
+    g["paths"][1]["coords"] = coords
+    blob = encode_gvff(g)
+    parsed = parse_gvff(blob)
+    check(len(parsed["paths"]) == 2 and blob[:4] == b"GVFF", "Invalid generated GVFF")
+    return blob
+
+
+def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> tuple[bytes, list[tuple[int, bytes]]]:
+    """在 v1.1.8 中安装统一 15 项图像尺寸画幅（含 6 个 150×42 原生 GVFF 图标与 status_240，零触碰 0xD52CD0）。"""
     # 硬断言 AF 坐标系函数 0x00D52CD0 与原厂完全一致
     check(target[0xd52cd0:0xd52d28] == stock[0xd52cd0:0xd52d28], "0x00D52CD0 must remain stock")
 
@@ -640,11 +736,12 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> bytes:
     check(not any(target[ASPECT_CODE:ASPECT_LIMIT]), "ASPECT_CODE cave occupied")
     seg2_code, m_ptrs = compile_arm_module(zig, "aspect_menu.S", ASPECT_CODE, dict(
         stock_d1_240=0x1730710, stock_d2_240=0x1737588, d2_exit=0x173a71c,
+        stock_status_240=STATUS_240_STOCK, stock_status_240_sub=STATUS_240_SUB, status_240_hide=STATUS_240_HIDE,
         set_setting=0x00b51098,
         osd_get_x=0x2698330, osd_get_y=0x26983a4, osd_get_w=0x26984a0, osd_get_h=0x2698534,
         osd_draw=0x265affc, osd_exit=0x1b21d04, osd_legacy_6524=0x1b21bbc,
         crop_ret=0x00d505dc, crop_stock=0x00d50538, crop_full=0x00d505c0, crop_zero_x=0x00d505d4,
-    ), ("magic", "d1_size", "d2_size", "osd_aspect", "crop_65", "crop_43", "map_h65", "map_w43"))
+    ), ("magic", "d1_size", "d2_size", "status_240", "osd_aspect", "crop_65", "crop_43", "map_h65", "map_w43"))
     check(len(seg2_code) <= ASPECT_LIMIT - ASPECT_CODE, f"aspect_menu overflow: {len(seg2_code)}")
     check(fb.rd32(seg2_code, 0) == ASPECT_MAGIC, "Unexpected aspect_menu magic")
 
@@ -666,12 +763,47 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> bytes:
     wr_u32(target, 0x00d507b4, fb.enc_b(0x00d507b4, s_ptrs["w_hook"]), 0xe30f3b24, "width table")
     wr_u32(target, XPAN_MAX_CMP, 0xe3540003, 0xe3540002, "xpan max 3")
 
-    # 3. 更新 seg1 分发表 (0x240 D1/D2) 与 OSD 黑边遮幅
+    # 3. 更新 seg1 分发表 (0x240 D1/D2/status_240 + IQ 0x51 哨兵 0x10) 与 OSD 黑边遮幅
     wr_u32(target, D1_TABLE + (0x240-9)*4, m_ptrs["d1_size"], 0x1730710, "D1 0x240")
     wr_u32(target, D2_TABLE + (0x240-13)*4, m_ptrs["d2_size"], 0x1737588, "D2 0x240")
+    wr_u32(target, STATUS_240_ENTRY, m_ptrs["status_240"], STATUS_240_STOCK, "status 0x240")
+    wr_u32(target, IQ_51_SENTINEL_VA, 0xe3a01010, 0xe3a0100c, "IQ 0x51 sentinel 0x10")
     wr_u32(target, 0x01b21bb4, fb.enc_b(0x01b21bb4, m_ptrs["osd_aspect"]), 0xea000109, "OSD aspect")
 
-    # 4. 15 项图像尺寸菜单表 (Entry2) + CONV15 (seg0 RW) + CAP15 (Entry2)
+    # 4. 生成并分配 6 个 150×42 原生 GVFF 图标 + 扩充 ICO_EXT (0xFF000C07..0xFF000C0C)
+    from patch_xh1_film_suite import ICO_EXT_MAX_REFS
+    check(not any(target[ASPECT_ICON_TABLE_VA:ASPECT_ICON_TABLE_VA+72]), "ASPECT_ICON_TABLE occupied")
+    caves = [[lo, hi] for lo, hi in ASPECT_GVFF_CAVES]
+    for lo, hi in ASPECT_GVFF_CAVES:
+        check(not any(target[lo:hi]), f"ASPECT_GVFF cave {lo:#x}..{hi:#x} occupied")
+    specs = [(sz_ch, ratio) for sz_ch in ("L", "M", "S") for ratio in ("4:3", "65:24")]
+    blobs = [build_aspect_gvff(stock, sz_ch, ratio) for sz_ch, ratio in specs]
+    placed_map: dict[int, int] = {}
+    for idx in sorted(range(len(blobs)), key=lambda i: len(blobs[i]), reverse=True):
+        blob = blobs[idx]
+        # Best-Fit Decreasing：优先选择装入后剩余最少的洞区，消除碎片浪费
+        best = None
+        for ci, cave in enumerate(caves):
+            cur = (cave[0] + 3) & ~3
+            rem = cave[1] - (cur + len(blob))
+            if rem >= 0 and (best is None or rem < best[0]):
+                best = (rem, ci, cur)
+        sz_ch, ratio = specs[idx]
+        check(best is not None, f"Out of Entry2 cave space for GVFF {sz_ch} {ratio} ({len(blob)} B)")
+        _, ci, cur = best
+        target[cur:cur+len(blob)] = blob
+        caves[ci][0] = cur + len(blob)
+        placed_map[idx] = cur
+    icon_chunks: list[tuple[int, bytes]] = [(placed_map[i], blobs[i]) for i in range(len(blobs))]
+    icon_table = bytearray()
+    for i in range(len(blobs)):
+        icon_table.extend(struct.pack("<HHII", 150, 42, 1, placed_map[i]))
+    target[ASPECT_ICON_TABLE_VA:ASPECT_ICON_TABLE_VA+len(icon_table)] = icon_table
+    for va in ICO_EXT_MAX_REFS:
+        patch_movw_imm_preserve_reg(target, va, ICO_EXT_OLD_MAX, ICO_EXT_NEW_MAX,
+                                    f"ICO_EXT max {ICO_EXT_OLD_MAX:#x}->{ICO_EXT_NEW_MAX:#x}")
+
+    # 5. 15 项图像尺寸菜单表 (Entry2) + CONV15 (seg0 RW) + CAP15 (Entry2)
     check(not any(target[SIZE_VALS:CAP15+192]), "SIZE_VALS/DISP/CAP15 space occupied")
     check(not any(target[CONV15:CONV15+256]), "CONV15 space occupied")
     size_vals = b"".join(words(i, 0) for i in range(15)) + words(0x7ffffffe, 0)
@@ -683,8 +815,9 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> bytes:
                 orig_idx = sz*3 + slot
                 size_disp.extend(stock[OLD_SIZE_DISP + orig_idx*48 : OLD_SIZE_DISP + (orig_idx+1)*48])
             else:
-                mid = first_aspect_msg + sz*2 + (slot - 3)
-                size_disp.extend(words(0, mid, mid) + bytes(36))
+                k = sz*2 + (slot - 3)
+                mid = first_aspect_msg + k
+                size_disp.extend(words(0, ASPECT_ICON_FIRST + k, mid) + bytes(36))
     size_disp.extend(b"\xff"*48)
     cap15 = (target[STOCK_CAP_240:STOCK_CAP_240+36]
              + b"".join(words(i, 0x01010101, 0x01010101) for i in range(3, 15))
@@ -704,11 +837,11 @@ def install_aspect_v118(target: bytearray, stock: bytes, zig: Path) -> bytes:
     wr_u32(target, CAP_INDEX_240_ENTRY+4, CAP15, STOCK_CAP_240, "CAP_INDEX[0x240]")
     wr_u32(target, ultimate.SEG0_CONV_INDEX_VA + 0x240*4, CONV15, 0xf280f8, "CONV_INDEX[0x240]")
 
-    # 5. 更新旧 XPan 帮助文案，提示已并入图像尺寸菜单
+    # 6. 更新旧 XPan 帮助文案，提示已并入图像尺寸菜单
     help_va = MSG + (0xfba - 0xf75)*66
     new_help = build_msg_ext_entry("请从图像尺寸直接选4:3或65:24 录像无影响", (0, 0, 30, 36, 48))
     target[help_va:help_va+66] = new_help
-    return seg2_code
+    return seg2_code, icon_chunks
 
 
 def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -> tuple[bytes, bytes, int]:
@@ -734,7 +867,7 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
                                      bundle_code=b_code, bundle_end=b_end)
     target = bytearray(before)
     install_menu(target, BUNDLED_LABELS, film=True, v118=v118)
-    seg2_aspect = install_aspect_v118(target, stock, zig) if v118 else b""
+    seg2_aspect, aspect_icons = install_aspect_v118(target, stock, zig) if v118 else (b"", [])
     install_entries(target, setter)
     # Seg1 is writable but still non-executable at B1. Leave both handlers
     # native until the application has completed its own memory setup.
@@ -775,6 +908,8 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
         h1.extend([
             (D1_TABLE + (0x240-9)*4, bytes(target[D1_TABLE + (0x240-9)*4 : D1_TABLE + (0x240-9)*4 + 4])),
             (D2_TABLE + (0x240-13)*4, bytes(target[D2_TABLE + (0x240-13)*4 : D2_TABLE + (0x240-13)*4 + 4])),
+            (STATUS_240_ENTRY, bytes(target[STATUS_240_ENTRY:STATUS_240_ENTRY+4])),
+            (IQ_51_SENTINEL_VA, bytes(target[IQ_51_SENTINEL_VA:IQ_51_SENTINEL_VA+4])),
             (0x01b21bb4, bytes(target[0x01b21bb4:0x01b21bb8])),
         ])
     # Retain the release's full contiguous menu region, including the
@@ -784,6 +919,8 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
     h2 = [(addr, bytes(target[addr:addr+len(blob)])) for addr, blob in original_ranges]
     if v118:
         h2.extend([(TONES2_118, module[1024+4096:]),
+                   (ASPECT_ICON_TABLE_VA, bytes(target[ASPECT_ICON_TABLE_VA:ASPECT_ICON_TABLE_VA+72])),
+                   *aspect_icons,
                    (MSG, bytes(target[MSG:MSG+(81+len(BUNDLED_LABELS)+len(ASPECT_LABELS))*66])),
                    (TONES_118, module[1024:1024+4096]),
                    (LIGHT, module[:1024]),
