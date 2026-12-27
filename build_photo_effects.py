@@ -1010,6 +1010,32 @@ def patch_bundled(stock: bytes, mini: bytes, zig: Path, *, v118: bool = False) -
     return out, bytes(target), end
 
 
+def strip_fastboot_hooks(image: bytes, stock: bytes) -> bytes:
+    """将 v1.1.8 展开后的 51 MB 完整镜像中的快启专有钩子与解压器精确剥离。"""
+    out = bytearray(image)
+    check(len(out) == len(stock) == 51232768, f"Unexpected full image size: {len(out)} / {len(stock)}")
+    # 还原 3 条 Stage-B 快启钩子至原厂指令
+    for va, orig_word in (
+        (fb.SEG0_HOOK_B1_VA, 0xe1a00006),
+        (fb.SEG0_HOOK_B2_VA, 0xe1a09000),
+        (fb.SEG0_HOOK_B3_VA, 0xe1a09000),
+    ):
+        check(fb.rd32(stock, va) == orig_word, f"Unexpected stock word at {va:#x}: {fb.rd32(stock, va):#x}")
+        check(fb.rd32(out, va) != orig_word, f"Fastboot hook already absent at {va:#x}")
+        out[va:va+4] = stock[va:va+4]
+    # 清零 272 B Stage-B LZ77 解压器，严禁触碰紧邻 READ/WRITE_ENTRY 与 SLOT_LITERAL/getter[0x2CD]
+    check(SLOT_LITERAL - fb.STAGE_B_LZ_VA == 272, "Unexpected Stage-B span")
+    check(not any(stock[fb.STAGE_B_LZ_VA:SLOT_LITERAL]), "Stock Stage-B span not empty")
+    out[fb.STAGE_B_LZ_VA:SLOT_LITERAL] = bytes(SLOT_LITERAL - fb.STAGE_B_LZ_VA)
+    # 硬断言关键区域完好无损
+    check(out[:BUNDLE_CODE_118] == stock[:BUNDLE_CODE_118], "Low memory before 0x34000 drifted from stock")
+    check(all(out[s:e] == stock[s:e] for s, e in fb.EXCLUDED_RANGES), "EXCLUDED_RANGES drifted from stock")
+    check(out[0xd52cd0:0xd52d28] == stock[0xd52cd0:0xd52d28], "0x00D52CD0 AF coords modified")
+    check(out[SLOT_LITERAL:SLOT_LITERAL+4] == words(SLOTS), "SLOT_LITERAL corrupted")
+    check(out[BUNDLE_END_118-len(BUNDLE_TAG_118):BUNDLE_END_118] == BUNDLE_TAG_118, "FX18ARM1 tag missing")
+    return bytes(out)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True, help="Official v1.1.7 fastboot ZIP")
@@ -1026,7 +1052,11 @@ def main() -> None:
                         help="208 KiB two-file five-effect build with v1.1.7 ARM decompression")
     parser.add_argument("--v118", action="store_true",
                         help="v1.1.8 two-file build with menu conflict fixes, dirty-PERSIST recovery and unified 15-item aspect menu")
+    parser.add_argument("--full-sd", action="store_true",
+                        help="输出剥离快启钩子后的 51,232,768 B 完整版 ffboot.bin（仅支持配合 --v118 使用）")
     args = parser.parse_args()
+    if args.full_sd and not args.v118:
+        parser.error("--full-sd 仅支持配合 --v118 使用")
     if (args.bundled or args.v118) and (args.sd_kernel or args.film_menu):
         parser.error("The two-file diagnostic cannot load SD extensions or the film selector")
     bundled = args.bundled or args.v118
@@ -1036,14 +1066,18 @@ def main() -> None:
     kernel = None
     stock = (args.stock_sd / "ffboot.bin").read_bytes()
     if bundled:
-        mini, _, end = patch_bundled(stock, base, args.zig, v118=args.v118)
+        mini, full_target, end = patch_bundled(stock, base, args.zig, v118=args.v118)
     elif args.sd_kernel or film:
         kernel = compile_effects(args.zig, external=True, film=film, highlight=args.highlight_mist, selector=args.film_menu)
     if not bundled:
         mini, _, end = patch(stock, base, args.zig, kernel=kernel, film=film,
                              highlight=args.highlight_mist, selector=args.film_menu)
     args.out.mkdir(parents=True, exist_ok=False)
-    files = {"ffboot.bin": mini, "ffsys.bin": system}
+    if args.full_sd:
+        boot_out = strip_fastboot_hooks(full_target, stock)
+        files = {"ffboot.bin": boot_out, "ffsys.bin": system}
+    else:
+        files = {"ffboot.bin": mini, "ffsys.bin": system}
     if not bundled:
         files["XH1FX.BIN"] = effect_module()
     if kernel is not None:
@@ -1054,8 +1088,11 @@ def main() -> None:
     files["SHA256SUMS.txt"] = sums.encode("ascii")
     for name, data in files.items():
         (args.out / name).write_bytes(data)
-    limit = (BUNDLE_CODE_118 if args.v118 else BUNDLE_CODE) if bundled else fs.LOADER if args.film_menu else LIMIT
-    print(f"End {end:#x}, unreserved {limit-end} B, runtime_verified=false\n{sums}")
+    if args.full_sd:
+        print(f"Full SD ffboot.bin {len(files['ffboot.bin'])} B (fastboot hooks stripped), runtime_verified=false\n{sums}")
+    else:
+        limit = (BUNDLE_CODE_118 if args.v118 else BUNDLE_CODE) if bundled else fs.LOADER if args.film_menu else LIMIT
+        print(f"End {end:#x}, unreserved {limit-end} B, runtime_verified=false\n{sums}")
 
 
 if __name__ == "__main__":

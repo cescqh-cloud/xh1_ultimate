@@ -91,11 +91,22 @@ python build_photo_effects.py `
   --v118
 ```
 
-运行全链 8 项离线 ARM / Unicorn 验收（含脏 RAM 回放、菜单冲突审计、全 9 项效果/F-Log/美颜双向切换、15 项画幅矩阵、OSD 遮幅、4:3 / 65:24 渲染联动与人像美颜边缘保持/背景无损）：
+如需构建 **51 MB（`51,232,768 B`）完整版**（精确剥离 3 条 Stage-B 快启钩子与 272 B 解压器，保留 FujiMod 原厂引导与 `0x34000..0x36000` 五效果+美颜内核），追加 `--full-sd`：
+
+```powershell
+python build_photo_effects.py `
+  --base "X-H1_2.15_Ultimate_v1.1.7_fastboot.zip" `
+  --stock-sd "stock_sd" `
+  --out "..\out_v118_full" `
+  --v118 --full-sd
+```
+
+运行全链 9 项离线 ARM / Unicorn 验收（含脏 RAM 回放、菜单冲突审计、全 9 项效果/F-Log/美颜双向切换、15 项画幅矩阵、OSD 遮幅、4:3 / 65:24 渲染联动、人像美颜边缘保持/背景无损及完整版零快启钩子校验）：
 
 ```powershell
 $env:XH1_BASE = "X-H1_2.15_Ultimate_v1.1.7_fastboot.zip"
 $env:XH1_FAST = "..\out_v118\ffboot.bin"
+$env:XH1_FULL = "..\out_v118_full\ffboot.bin"
 python -B -X utf8 -m unittest -v scripts.verify_v118
 ```
 

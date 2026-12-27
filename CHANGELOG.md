@@ -14,7 +14,8 @@
 - **新增洁净室「人像美颜」（`I.Q.` 第 15 行，3 档）**：挂接四表全空键 `BEAUTY_KEY=0x63`、`BEAUTY=0x494` 与独立持久化 `BEAUTY_PERSIST=0x01388184`，提供 `关 / 自然柔肤 / 柔光磨皮` 3 档；`photo_effects.c` 新增复用 `GRID 3×768 B` 的行带保边美颜 `skin_beauty()`（未复制 `Xp3-EROS` 源码），非肤色背景 100% 比特无损，支持暗部/高光渐隐、边缘保持、柔和肤色高光漫射与去黄，并经 `jpeg_gate_v118` 与既有五效果联动；`seg2` 未就绪时安全降级返回 `0`。
 - **统一 15 项图像尺寸画幅（含真机反馈热修）**：`I.Q.` 与 `Q` 菜单共用扩展后的 `item=0x240`（`L/M/S × 3:2/16:9/1:1/4:3/65:24`）；接管 `status_240 (0x0173d1a8)` 与哨兵 `0x10` 修复 L 缺 `65:24` / M 缺 `4:3` / S 越界（拍照模式 15 项全返回 `0`，录像自动隐藏 6 项）；新增 6 个无自交单轮廓 `150×42` 原生 GVFF 图标（`0xFF000C07..0xFF000C0C`）并保留屏幕设置「仅遮幅 (保3:2)」参考框；底层 `0x244` 仅写合法 `1/2/3`，新增 6 档 16px 对齐对称偶像素直出裁剪与 4:3 左右黑边/细白框线 + 65:24 上下黑边，录像 `0x2C` 与未就绪态 100% 透传。
 - **引擎与布局**：`MSG_EXT` 扩容至 117 条，`TONES_118` 置于 `0x00783240`、`TONES2_118` 置于 `0x00780400`、`BEAUTY_NODE_VA` 置于 `0x0078FC60`，预载入内核槽位于 `0x34000..0x36000`（`B3 end = 0x33604`，余 `2,556 B`）；未混入未验证的 OpenGate 或 AF 实验补丁。
-- **验证状态**：`scripts/verify_v118.py` **8/8 全链离线 ARM / Unicorn 验收通过**（含 `0xFF`/`0xA5` 脏 RAM 回放、全 9 项菜单双向切换、6 个图标校验与美颜渲染/边缘保持/背景无损验证）；`ffboot.bin` SHA-256 `9fcb5bd7...`，待真机复测。
+- **新增 `--full-sd` 51 MB 完整版构建**：在 `build_photo_effects.py` 新增 `strip_fastboot_hooks()` 与 `--full-sd`，精确还原 3 条 Stage-B 快启钩子（`0x00D24C04 / 0x00D4018C / 0x00D401CC`）并清零 272 B 解压器（`0x00E78EC0..0x00E78FD0`），保留 FujiMod 原厂引导、`EXCLUDED_RANGES`、`READ/WRITE_ENTRY`、`SLOT_LITERAL` 与 `0x34000..0x36000` `FX18ARM1` 内核；产出完整版 `ffboot.bin`（`51,232,768 B`，SHA-256 `ee93863f...`），与快启版（`9fcb5bd7...`）同时保留。
+- **验证状态**：`scripts/verify_v118.py` **9/9 全链离线 ARM / Unicorn 验收通过**（含 `0xFF`/`0xA5` 脏 RAM 回放、全 9 项菜单双向切换、6 个图标校验、美颜渲染/边缘保持/背景无损验证及 `test_09` 完整版零快启钩子与直接启动验证）；完整版 `ffboot.bin` SHA-256 `ee93863f...`、快启版 `9fcb5bd7...`，待真机复测。
 
 [发布和升级说明](docs/releases/v1.1.8.md) · [美颜算法研究](docs/research/beauty-slim/README.md) · [对焦第二阶段研究](docs/research/af-phase2/README.md)
 

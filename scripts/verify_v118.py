@@ -537,6 +537,113 @@ class TestV118(unittest.TestCase):
         self.assertEqual(p.set(fx.BEAUTY, 1), 0)
         p.uc.mem_write(fx.ASPECT_CODE, orig_magic)
 
+    def test_09_full_sd_image_parity_and_no_fastboot_hooks(self):
+        import numpy as np
+
+        full_env = os.environ.get("XH1_FULL")
+        expected = fx.strip_fastboot_hooks(self.boot, self.stock)
+        full = Path(full_env).read_bytes() if full_env else expected
+        self.assertEqual(len(full), 51232768)
+        self.assertEqual(full, expected)
+
+        # 仅允许与展开版 self.boot 在 4 处快启剥离区存在差异（3 条 Stage-B 钩子 12 B + 解压器 272 B 内非零字节清零）
+        self.assertEqual(full[fb.SEG0_HOOK_B1_VA:fb.SEG0_HOOK_B1_VA+4], self.stock[fb.SEG0_HOOK_B1_VA:fb.SEG0_HOOK_B1_VA+4])
+        self.assertEqual(full[fb.SEG0_HOOK_B2_VA:fb.SEG0_HOOK_B2_VA+4], self.stock[fb.SEG0_HOOK_B2_VA:fb.SEG0_HOOK_B2_VA+4])
+        self.assertEqual(full[fb.SEG0_HOOK_B3_VA:fb.SEG0_HOOK_B3_VA+4], self.stock[fb.SEG0_HOOK_B3_VA:fb.SEG0_HOOK_B3_VA+4])
+        self.assertEqual(full[fb.STAGE_B_LZ_VA:fx.SLOT_LITERAL], bytes(272))
+        masked_full = bytearray(full)
+        masked_boot = bytearray(self.boot)
+        for lo, hi in (
+            (fb.SEG0_HOOK_B1_VA, fb.SEG0_HOOK_B1_VA + 4),
+            (fb.SEG0_HOOK_B2_VA, fb.SEG0_HOOK_B2_VA + 4),
+            (fb.SEG0_HOOK_B3_VA, fb.SEG0_HOOK_B3_VA + 4),
+            (fb.STAGE_B_LZ_VA, fx.SLOT_LITERAL),
+        ):
+            masked_full[lo:hi] = masked_boot[lo:hi] = bytes(hi - lo)
+        self.assertEqual(masked_full, masked_boot)
+
+        # seg0 / seg1 / seg2 中所有改动过的 ARM 分支零指向快启保留区或已剥离解压器
+        for lo, hi in ((0x00b50000, 0x010f0000), (0x0156d000, 0x01d03000), (0x02658000, 0x030dc000)):
+            for va in range(lo, hi, 4):
+                if full[va:va+4] != self.stock[va:va+4]:
+                    w = fb.rd32(full, va)
+                    if (w & 0x0e000000) == 0x0a000000:
+                        imm = w & 0xffffff
+                        if imm & 0x800000:
+                            imm -= 0x1000000
+                        tgt = va + 8 + imm * 4
+                        self.assertFalse(0x00024000 <= tgt < 0x00034000, (hex(va), hex(tgt)))
+                        self.assertFalse(fb.STAGE_B_LZ_VA <= tgt < fx.SLOT_LITERAL, (hex(va), hex(tgt)))
+
+        # 关键原厂引导区、EXCLUDED_RANGES 与 AF 坐标系 100% 保持原厂
+        self.assertEqual(full[:fx.BUNDLE_CODE_118], self.stock[:fx.BUNDLE_CODE_118])
+        for s, e in fb.EXCLUDED_RANGES:
+            self.assertEqual(full[s:e], self.stock[s:e], (hex(s), hex(e)))
+        self.assertEqual(full[0xd52cd0:0xd52d28], self.stock[0xd52cd0:0xd52d28])
+
+        # 全新 Unicorn 直接加载完整版 full，执行 native_map + APP_READY 并验证核心路径
+        mu = machine(full)
+        native_map(mu)
+        self.assertEqual(mu.mem_read(fx.BUNDLE_END_118 - len(fx.BUNDLE_TAG_118), len(fx.BUNDLE_TAG_118)), fx.BUNDLE_TAG_118)
+        self.assertEqual(mu.mem_read(fx.SLOTS, 12), fx.INITIAL_SLOTS)
+        self.assertEqual(call(mu, fx.APP_READY, stop=fx.APP_READY + 4), 0x100)
+        self.assertEqual(mu.mem_read(fx.BUSY, 8), bytes(8))
+        self.assertEqual(mu.mem_read(fx.SLOTS, 4), fx.words(fx.GET_BODY + 1))
+        self.assertNotEqual(mu.mem_read(fx.SLOTS + 4, 4), fx.INITIAL_SLOTS[4:8])
+        live_full = bytes(mu.mem_read(0, len(full)))
+
+        # 验证美颜读写 (0x494) 与统一 15 项画幅 D1/D2 (0x240)
+        p = NativeProbe(live_full)
+        p.uc.reg_write(UC_ARM_REG_C1_C0_2, p.uc.reg_read(UC_ARM_REG_C1_C0_2) | 0x00f00000)
+        p.uc.reg_write(UC_ARM_REG_FPEXC, 0x40000000)
+        def stub_notify(m, addr, sz, _):
+            m.reg_write(UC_ARM_REG_R0, 0)
+            m.reg_write(UC_ARM_REG_PC, m.reg_read(UC_ARM_REG_LR))
+        for fn in (0xc48d88, 0xc48eb4, 0xc47794, 0xc370e4):
+            p.uc.hook_add(UC_HOOK_CODE, stub_notify, begin=fn, end=fn)
+        p.uc.mem_write(fx.BEAUTY_PERSIST, bytes(4))
+        self.assertEqual(p.set(fx.BEAUTY, 2), 1)
+        self.assertEqual(p.get(fx.BEAUTY), 2)
+        p.uc.mem_write(0x1300ba8, bytes([0x21]))
+        for v in (0, 3, 4, 8, 9, 13, 14):
+            p.call(0x172c4dc, 0x240, v)
+            self.assertEqual(p.call(0x173a758, 0x16, 0x16, 0x42, 0x240), v, v)
+
+        # 验证 jpeg_gate_v118 渲染路径（非肤色无损 + 肤色档位 2 生效）
+        def run_gate(img: bytes, w: int, h: int, lvl: int) -> bytes:
+            uc = machine(live_full)
+            uc.mem_map(FRAME, ((len(img) + 0xfff) & ~0xfff), UC_PROT_READ | UC_PROT_WRITE)
+            uc.mem_write(FRAME, img)
+            uc.mem_write(DESC, fx.words(w, 0, 0, w, h, FRAME))
+            uc.mem_write(fx.BUSY, bytes(8))
+            uc.mem_write(0x1381610, fx.words(0xffff8004))
+            uc.mem_write(fx.BEAUTY_PERSIST, struct.pack("<HH", lvl, lvl ^ fx.BEAUTY_TAG))
+            uc.mem_write(fx.PERSIST, bytes(4))
+            def noop(m, pc, sz, _):
+                m.reg_write(UC_ARM_REG_PC, m.reg_read(UC_ARM_REG_LR))
+            for fn in (0x00d3a8b4, 0x00d3a858, 0x00caa1b4):
+                uc.hook_add(UC_HOOK_CODE, noop, begin=fn, end=fn)
+            uc.reg_write(UC_ARM_REG_R0, DESC)
+            uc.reg_write(UC_ARM_REG_SP, STACK)
+            uc.reg_write(UC_ARM_REG_LR, STOP)
+            uc.emu_start(fx.JPEG, fx.JPEG + 4, count=120000000)
+            self.assertEqual(uc.reg_read(UC_ARM_REG_PC), fx.JPEG + 4)
+            return bytes(uc.mem_read(FRAME, len(img)))
+
+        w, h = 2000, 1000
+        bg = np.full((h, w // 2, 4), (110, 112, 168, 98), np.uint8).tobytes()
+        self.assertEqual(run_gate(bg, w, h, 2), bg)
+        skin = np.full((h, w // 2, 4), (128, 128, 128, 128), np.uint8)
+        skin[380:620, 350:650] = (140, 140, 108, 150)
+        rng = np.random.default_rng(7)
+        noise = rng.integers(-8, 9, size=(200, 200), dtype=np.int16)
+        skin[400:600, 400:600, 0] = np.clip(140 + noise, 0, 255).astype(np.uint8)
+        skin[400:600, 400:600, 1] = np.clip(140 - noise, 0, 255).astype(np.uint8)
+        skin_raw = skin.tobytes()
+        out = np.frombuffer(run_gate(skin_raw, w, h, 2), np.uint8).reshape(h, w // 2, 4)
+        np.testing.assert_array_equal(out[0:300], skin[0:300])
+        self.assertNotEqual(out.tobytes(), skin_raw)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
