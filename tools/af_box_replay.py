@@ -247,7 +247,7 @@ class Camera(base.Camera):
 
 
 class Fixture:
-    def __init__(self, boot, dat):
+    def __init__(self, boot, dat, *, extra_regions=()):
         import extract_film_profiles as fw
 
         self.im = boot.read_bytes()
@@ -264,7 +264,7 @@ class Fixture:
         self.regions = {}
         for start in layout.packed_segments:
             seg = fw.unpack_segment(decoded, start)
-            for a, b in RANGES:
+            for a, b in RANGES + extra_regions:
                 if seg.base <= a < b <= seg.base + len(seg.data):
                     chunk = seg.data[a - seg.base : b - seg.base]
                     dr.require(chunk == self.im[a:b], "SD and stock code differ")
@@ -272,7 +272,9 @@ class Fixture:
                         "length": b - a,
                         "sha256": stock.sha(chunk),
                     }
-        dr.require(len(self.regions) == len(RANGES), "missing stock regions")
+        dr.require(
+            len(self.regions) == len(RANGES + extra_regions), "missing stock regions"
+        )
 
     def row(self, level, score=87, x=204, y=152.5, pose=0, roll=0):
         if not (
