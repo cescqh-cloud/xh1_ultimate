@@ -1003,7 +1003,7 @@ def build_matrix_hook_multi_stub(va: int) -> bytes:
     return struct.pack(f"<{len(insns)}I", *insns)
 
 
-def build_multi_switch_trampolines(start_va: int, film_count: int = 4, *, compact: bool = False) -> tuple[bytes, list[tuple[int, int, int, str]]]:
+def build_multi_switch_trampolines(start_va: int, film_count: int = 4, *, compact: bool = False, rp_hn: bool = False) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """生成模式选择、调校、MakerNote 和 RAW 冲图的扩展分支。"""
     insns: list[int] = []
     patches: list[tuple[int, int, int, str]] = []
@@ -1013,6 +1013,17 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4, *, compac
     def check_index(*, restore: int = 0) -> None:
         # R2 is MODE-19 (or RAW-17). Only indices 0..5 and 10..11 are live.
         # Return LS for valid indices. The caller branches immediately on flags.
+        if rp_hn:
+            # 自订 24 款：低段 19..24 密集（0..5 共 6 项），高段 HN 30 / PF 31（11..12，比 compact 高一位）。
+            # restore=6 时 remap 后 +6 再 +1 = runtime slot 7/8（与 RP_HN 密集打包一致）。
+            emit(enc_cmp_imm8(2, 6))
+            if restore:
+                emit(enc_b(cur(), cur() + 16, cond=3))  # blo: 0..5 already valid
+            emit(enc_sub_imm8(2, 2, 11, cond=2))       # subhs, retains flags
+            emit(enc_cmp_imm8(2, 1, cond=2))           # cmphs
+            if restore:
+                emit(enc_add_imm8(2, 2, restore, cond=9))
+            return
         if not compact:
             emit(enc_cmp_imm8(2, film_count - 1))
             return
@@ -1084,7 +1095,9 @@ def build_multi_switch_trampolines(start_va: int, film_count: int = 4, *, compac
     # 6. Switch E EXIF MakerNote FilmMode (0x018B9894): r3 = MODE-1 in 18..21 -> 0x800, 0x900, 0xA00, 0xB00!
     t_va = cur()
     emit(enc_sub_imm8(2, 3, 18))                       # sub  r2, r3, #18 (0=NC, 1=EB, 2=NN, 3=RA)
-    check_index(restore=10)  # preserve 0xf700 and 0xf800
+    # restore 必须等于 rp_hn/compact 的 sub 常量（10/11），把高位索引精确还原成 MODE-19，
+    # 令后续 0xF000 族编码继续以 MODE-19 为基准（compact: BW/F7 + HN/F8；rp_hn: HN/F8 + PF/F9）。
+    check_index(restore=11 if rp_hn else 10)  # preserve 0xf700 and 0xf800
     emit(enc_b(cur(), 0x018B98E0, cond=0x8))           # bhi  0x18b98e0 (原 default)
     if film_count > 4:
         emit(enc_cmp_imm8(2, 3))

@@ -89,6 +89,7 @@ EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
 NATURAL_FILM_KEYS = (*EXPERIMENTAL_FILM_KEYS, "HN")
 ALL_FILM_KEYS = (*NATURAL_FILM_KEYS, "PF")
 COMPACT_KEYS = ("FC", "P4", "BW", "HN")
+RP_HN_KEYS = ("FC", "P4", "HN", "PF")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -1625,7 +1626,7 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         return []
     extras = config["extra_films"]
     if not isinstance(extras, dict) or extras.keys() not in (
-        set(COMPACT_KEYS), set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS), set(ALL_FILM_KEYS),
+        set(COMPACT_KEYS), set(BASE_EXTRA_FILM_KEYS), set(EXPERIMENTAL_FILM_KEYS), set(NATURAL_FILM_KEYS), set(ALL_FILM_KEYS), set(RP_HN_KEYS),
     ):
         raise ValueError("extra_films 需要 FC/P4，理光配置另需 NF/RV/RT/RS/BW，可依次追加 HN、PF")
     table = {
@@ -1663,6 +1664,14 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         # Keep external IDs (BW 29, HN 30), densely pack the runtime tables.
         table["BW"].update(slot=7, after=2)
         table["HN"].update(slot=8)
+    if extras.keys() == set(RP_HN_KEYS):
+        # 自订 24 款（FC/P4/HN/PF）：同 compact 思路密集打包 runtime slot（5-8），
+        # 外部编号保持 HN 30 / PF 31；菜单 EB(2) → HN(33) → PF(34)。
+        # PF 以 RICOH POSITIVE 显示，肩屏短名 RP。
+        table["HN"].update(slot=7, after=2)
+        table["PF"].update(slot=8, after=33, title="RICOH POSITIVE",
+                           zh="理光正片原厂矩阵，红纯蓝深", en="Ricoh positive film",
+                           letters=("R", "P"))
     for key in (k for k in ALL_FILM_KEYS if k in extras):
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
@@ -1782,6 +1791,7 @@ def patch_ffboot_ultimate(
         custom_presets = ov.get("custom_presets")
     films.extend(extra_films)
     compact = tuple(f["key"] for f in extra_films) == COMPACT_KEYS
+    rp_hn_profile = tuple(f["key"] for f in extra_films) == RP_HN_KEYS
     mono_slot = None
     if imaging_test:
         if hashlib.sha256(buf).hexdigest() != standby.STOCK_FFBOOT_SHA256:
@@ -1871,7 +1881,7 @@ def patch_ffboot_ultimate(
     total_icons = 0
     for f in films:
         ch1, ch2 = f["letters"]
-        if compact and f["key"] == "HN":
+        if (compact or rp_hn_profile) and f["key"] == "HN":
             icon_set = base.build_cutout_h(nc_template_icons)
         elif ricoh_profile:
             icon_set = base.build_compact_film_gvff_set(nc_template_icons, f["letters"])
@@ -2119,7 +2129,9 @@ def patch_ffboot_ultimate(
     film_tables: dict[bytes, int] = {}
 
     def alloc_film_table(blob: bytes, desc: str) -> int:
-        if not compact:
+        # 三条 bracket 选择器共享逐字节相同的表（部分组的 val/disp 亦可能逐字节相同）。
+        # compact 与自订 RP/HN 24 款都启用去重，否则 24 款 × 20 组表会溢出 GVFF 尾洞。
+        if not (compact or rp_hn_profile):
             return alloc_gvff(blob, desc)
         key = bytes(blob)
         if key not in film_tables:
@@ -2361,7 +2373,7 @@ def patch_ffboot_ultimate(
             curves_blob.extend(struct.pack("<28H", *ch))
         matrices_blob.extend(struct.pack("<9hH", *f["matrix_q10"], 0))
 
-    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films), compact=compact)
+    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films), compact=compact, rp_hn=rp_hn_profile)
     if base.STUB_SWITCHES_VA + len(stub_sw) > base.DATA_CURVES_VA:
         raise ValueError("胶片模式跳板超过保留空间")
     base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.STUB_SWITCHES_VA, stub_sw, "switch_trampolines")
@@ -2507,6 +2519,7 @@ def patch_ffboot_ultimate(
         else:
             # S3 复古胶卷 + 实时快门/光圈/ISO + 原生屏幕设置菜单开关
             film_total = 16 + len(films)
+            extra_keys = tuple(f["key"] for f in extra_films) or None
             dyn_toggle = classic_lcd_mode == "vintage"
             # 先分配可能同时开启的 32×26 模板，再以对齐后的 entry2_cursor 放置压缩包
             templates_32_va = None
@@ -2582,9 +2595,9 @@ def patch_ffboot_ultimate(
             )
             builtin_pack_len = sum(
                 len(top_lcd_classic.fb_lz.lz_compress(
-                    top_lcd_classic.assets.render_vintage_film_bitmap(mode_id, film_count=film_total)
+                    top_lcd_classic.assets.render_vintage_film_bitmap(mode_id, film_count=film_total, extra_keys=extra_keys)
                 ))
-                for _slot, mode_id, *_rest in top_lcd_classic.active_vintage_specs(film_total)
+                for _slot, mode_id, *_rest in top_lcd_classic.active_vintage_specs(film_total, extra_keys)
             ) + film_total * 4
             builtin_pack_len = (builtin_pack_len + 3) & ~3
             if theme_pkg is not None:
@@ -2615,6 +2628,7 @@ def patch_ffboot_ultimate(
                 films_for_32x26=films if experimental_top_lcd_film else None,
                 dynamic_toggle=dyn_toggle,
                 with_exposure_bar=True,
+                extra_keys=extra_keys,
                 extra_descriptors=[
                     (int(info["glyph_id"], 16), 128, 128, top_lcd_classic.S2_DECOMP_BUF_VA)
                     for info in open_theme_bundle["meta"]["resources"].values()
@@ -2648,6 +2662,7 @@ def patch_ffboot_ultimate(
                 theme_map_va=theme_map_va if open_theme_bundle else None,
                 theme_first_glyph=open_theme.first_theme_glyph(film_total) if open_theme_bundle else None,
                 film_count=film_total,
+                extra_keys=extra_keys,
             )
             s2_hook_va = alloc_seg1_head(s2_hook_blob, "CLASSIC_LCD_S3_DISPATCH")
             all_lcd_patches = [*s2_res["lookup_patches"], *s2_hook_patches]

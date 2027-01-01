@@ -421,6 +421,7 @@ def build_s2_vintage_bundle(
     films_for_32x26: list[dict] | None = None,
     dynamic_toggle: bool = True,
     with_exposure_bar: bool = True,
+    extra_keys: tuple[str, ...] | None = None,
     extra_descriptors: list[tuple[int, int, int, int]] | None = None,
 ) -> dict:
     """构建 S3 全套复古胶卷 + 实时曝光字模资源：
@@ -430,7 +431,7 @@ def build_s2_vintage_bundle(
     - SEG2_TAIL_CAVE：仅静态写入 84 B 基准模板 (S2_BASE_TPL_VA)，后续 2,048 B 解压缓冲保持全零；
     - SEG1_RO_CAVE：28 B MODE->slot_idx 查表 + 256 B 曝光字符查表。
     """
-    specs = active_vintage_specs(film_count)
+    specs = active_vintage_specs(film_count, extra_keys)
     film_specs_32 = top_lcd.selected_films(films_for_32x26) if films_for_32x26 else []
     first_glyph = top_lcd.FIRST_GLYPH if film_specs_32 else FIRST_CLASSIC_GLYPH
     exp_first = first_exposure_glyph(film_count)
@@ -493,7 +494,7 @@ def build_s2_vintage_bundle(
         mode_to_slot[mode_id] = slot_idx
 
         raw_bmp = assets.render_vintage_film_bitmap(
-            mode_id, with_exposure_bar=with_exposure_bar, film_count=film_count,
+            mode_id, with_exposure_bar=with_exposure_bar, film_count=film_count, extra_keys=extra_keys,
         )
         comp = fb_lz.lz_compress(raw_bmp)
         # 往返强校验，确保任意一张的压缩流在运行时都 100% 比特级可还原
@@ -664,6 +665,7 @@ def build_s2_dispatch_hook(
     theme_map_va: int | None = None,
     theme_first_glyph: int | None = None,
     film_count: int = 22,
+    extra_keys: tuple[str, ...] | None = None,
 ) -> tuple[bytes, list[tuple[int, int, int, str]]]:
     """构建 Stage S3 复古胶卷 + 实时快门/光圈/ISO + 独立菜单开关调度汇编桩。
 
@@ -720,7 +722,7 @@ def build_s2_dispatch_hook(
 
     # 3. 实时胶片 MODE 查表映射至 slot_idx (0..N-1)，未知/越界/20档屏蔽项均为 0xFF
     emit(0xE5D3C06F)                      # ldrb ip, [r3, #0x6F]   ; live MODE
-    max_mode = max(24, max(s[1] for s in active_vintage_specs(film_count)))
+    max_mode = max(24, max(s[1] for s in active_vintage_specs(film_count, extra_keys)))
     emit(arm.enc_cmp_imm8(12, max_mode))
     branch(NATIVE_PHOTO_DRAW_VA, cond=8)  # bhi  native
     load_u32(3, mode_map_va)
