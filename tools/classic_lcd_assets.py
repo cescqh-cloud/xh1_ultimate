@@ -55,9 +55,22 @@ RICOH_VINTAGE_SPECS = (
 )
 NATURAL_SPEC = (27, 30, "HN", "HN", "HASSELBLAD", "DAYLIGHT", "natural_daylight", False)
 VINTAGE_FILM_COUNTS = (20, 22, 24, 27, 28, 29)
+# 自订 24 款组合（FC/P4 + HN + PF 显示为 RICOH POSITIVE、肩屏短名 RP）。
+# 24 档数量与官方 compact-24 相同，badge 分派需要额外的 keys 签名区分；
+# 仅当调用方显式传入 extra_keys=RP_HN_KEYS 时启用，官方各档行为不变。
+RP_HN_KEYS = ("FC", "P4", "HN", "PF")
+CUSTOM24_RP_HN_SPECS = [
+    *VINTAGE_FILM_SPECS,
+    (22, *NATURAL_SPEC[1:]),
+    (23, 31, "PF", "RP", "RICOH POSITIVE", "100", "ricoh_diagonal", False),
+]
 
 
-def active_vintage_specs(film_count: int) -> list[tuple[int, int, str, str, str, str, str, bool]]:
+def active_vintage_specs(film_count: int, extra_keys: tuple[str, ...] | None = None) -> list[tuple[int, int, str, str, str, str, str, bool]]:
+    if extra_keys is not None:
+        if tuple(extra_keys) == RP_HN_KEYS:
+            return CUSTOM24_RP_HN_SPECS
+        raise ValueError(f"无法识别的自订复古肩屏胶片组合: {tuple(extra_keys)}")
     if film_count == 20:
         return [spec for spec in VINTAGE_FILM_SPECS if spec[7]]
     if film_count == 22:
@@ -699,13 +712,13 @@ def _draw_ricoh_cover(cv: Canvas1bpp, code: str, title: str, tag: str, style: st
     cv.draw_text_centered(title, 35, 121, 71, val=ink)
 
 
-def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, film_count: int = 22) -> bytes:
+def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, film_count: int = 22, extra_keys: tuple[str, ...] | None = None) -> bytes:
     """渲染指定 MODE ID 的 128×128 1bpp 原创复古胶卷盒标签。
 
     with_exposure_bar=True（Stage S3 默认）：保留复古胶片齿孔与每款招牌大字主视觉，
     底部 y=84..114 统一为三栏复古数据背曝光槽（SHUTTER | F-NO | ISO），供实时叠加。
     """
-    spec_map = {s[1]: s for s in active_vintage_specs(film_count)}
+    spec_map = {s[1]: s for s in active_vintage_specs(film_count, extra_keys)}
     if mode_id not in spec_map:
         raise ValueError(f"不支持的复古肩屏胶片 MODE ID: {mode_id}")
     _slot, _mid, key, big_code, sub_title, tag_right, style, _in20 = spec_map[mode_id]

@@ -4,12 +4,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import struct
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import build_fastboot as fb_lz
+import patch_xh1_open_theme as open_theme
 import patch_xh1_top_lcd_classic as classic
 import patch_xh1_ultimate as ultimate
 
@@ -17,6 +19,29 @@ from tools.open_theme_format import CANVAS_BYTES, load_theme
 
 STAGE_B_LZ_VA = fb_lz.STAGE_B_LZ_VA
 STAGE_B_LZ_END = 0x00E78FE0
+
+
+def _cave_tail(buf: bytes, lo: int, hi: int) -> int:
+    """洞区内最后一个非零字节 + 1（即该基线的实际分配尾址）。"""
+    return max((i for i in range(lo, hi) if buf[i] != 0), default=lo - 1) + 1
+
+
+def _builtin_film_count(buf: bytes) -> int:
+    """与 verify_open_theme.derive_layout 相同的描述符连续段扫描（基线无主题，恰 1 段）。"""
+    desc_lo, desc_hi = classic.SEG0_TAIL_START, classic.SEG0_TAIL_END
+    hits = [
+        va for va in range(desc_lo, desc_hi - 8, 8)
+        if struct.unpack_from("<BBHI", buf, va) == (128, 128, 0, classic.S2_DECOMP_BUF_VA)
+    ]
+    runs: list[list[int]] = []
+    for va in hits:
+        if runs and va == runs[-1][-1] + 8:
+            runs[-1].append(va)
+        else:
+            runs.append([va])
+    if len(runs) != 1:
+        raise ValueError(f"基线应恰含 1 段内置 128×128 描述符，实际 {len(runs)} 段")
+    return len(runs[0])
 
 
 def audit(stock: bytes, baseline: bytes, package: Path, max_resources: int) -> dict:
@@ -28,11 +53,13 @@ def audit(stock: bytes, baseline: bytes, package: Path, max_resources: int) -> d
     for stream, bitmap in zip(streams, theme.bitmaps):
         if fb_lz.lz_decompress(stream, 0)[0] != bitmap:
             raise ValueError("主题资源 LZ77 回环失败")
-    # 已验证的 S3 22 档包尾址；与 README 记录的 576 B seg0 余量一致。
-    s3_entry2_end = 0x0078D50C
-    s3_seg0_code_end = 0x00E78EC0 - 576
-    s3_seg1_head = 0x0156D040
-    s3_seg1_ro = 0x01BAA800
+    # 基线尾址全部从 --baseline 镜像（同配置、无主题构建）实际推导，
+    # 不再 hardcode 22 档官方值——自订组合（如 rp_hn 24 款）同样适用。
+    film_count = _builtin_film_count(baseline)
+    s3_entry2_end = _cave_tail(baseline, ultimate.ENTRY2_CAVE_START, ultimate.ENTRY2_CAVE_END)
+    s3_seg0_code_end = _cave_tail(baseline, ultimate.SEG0_CODE_CAVE_START, STAGE_B_LZ_VA)
+    s3_seg1_head = _cave_tail(baseline, ultimate.SEG1_HEAD_CAVE_START, ultimate.SEG1_HEAD_CAVE_END)
+    s3_seg1_ro = _cave_tail(baseline, ultimate.SEG1_RO_CAVE_START, ultimate.SEG1_RO_CAVE_END)
     bytes_per_glyph = 8
     # Entry2 增量必须按 max_resources 个资源投影：指针 4 B × N + LZ77 流 × N。
     # 只累加实际包的流长度会严重低估 22 资源情形（demo 只有 1 条流）。
@@ -96,8 +123,9 @@ def audit(stock: bytes, baseline: bytes, package: Path, max_resources: int) -> d
             "headroom": ultimate.SEG1_RO_CAVE_END - seg1_ro_end,
         },
         "custom_glyph_range": {
-            "first": hex(classic.FIRST_EXP_GLYPH + 23),
-            "last": hex(classic.FIRST_EXP_GLYPH + 23 + max_resources - 1),
+            "first": hex(open_theme.first_theme_glyph(film_count)),
+            "last": hex(open_theme.first_theme_glyph(film_count) + max_resources - 1),
+            "film_count": film_count,
         },
     }
     ok = all(

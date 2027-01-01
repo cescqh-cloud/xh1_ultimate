@@ -87,7 +87,7 @@ def _pack_streams(bitmaps: list[bytes]) -> bytes:
     return b"".join(fb_lz.lz_compress(bmp) for bmp in bitmaps)
 
 
-def derive_layout(image: bytes, package) -> dict:
+def derive_layout(image: bytes, package, extra_keys: tuple[str, ...] | None = None) -> dict:
     """从成品镜像 + 主题包还原本次构建的关键地址。"""
     entry2_lo, entry2_hi = ultimate.ENTRY2_CAVE_START, ultimate.ENTRY2_CAVE_END
     ro_lo, ro_hi = ultimate.SEG1_RO_CAVE_START, ultimate.SEG1_RO_CAVE_END
@@ -120,9 +120,9 @@ def derive_layout(image: bytes, package) -> dict:
         )
 
     # 2. 内置 vintage 压缩包
-    specs = classic.active_vintage_specs(film_count)
+    specs = classic.active_vintage_specs(film_count, extra_keys)
     builtin_streams = [
-        fb_lz.lz_compress(assets.render_vintage_film_bitmap(spec[1], film_count=film_count))
+        fb_lz.lz_compress(assets.render_vintage_film_bitmap(spec[1], film_count=film_count, extra_keys=extra_keys))
         for spec in specs
     ]
     builtin_stream_va = _find_unique(image, b"".join(builtin_streams), entry2_lo, entry2_hi)
@@ -153,7 +153,7 @@ def derive_layout(image: bytes, package) -> dict:
         )
 
     # 4. 两张 MODE 映射表（28 B）
-    builtin_map = bytearray([0xFF] * (32 if film_count >= 27 else 25))
+    builtin_map = bytearray([0xFF] * (32 if film_count >= 24 else 25))
     for slot_idx, spec in enumerate(specs):
         builtin_map[spec[1]] = slot_idx
     builtin_mode_map_va = _find_unique(image, bytes(builtin_map) + b"\xFF\xFF\xFF", ro_lo, ro_hi)
@@ -204,14 +204,15 @@ def verify(
     *,
     preview_out: Path | None = None,
     run_mutations: bool = True,
+    extra_keys: tuple[str, ...] | None = None,
 ) -> dict:
     package = load_theme(package_path)
-    layout = derive_layout(image, package)
+    layout = derive_layout(image, package, extra_keys)
     film_count = layout["film_count"]
     resources = layout["theme_resources"]
     theme_slot_by_mode = {mode_id: idx for idx, (mode_id, _bmp) in enumerate(resources)}
     theme_bitmap_by_mode = {mode_id: bmp for mode_id, bmp in resources}
-    builtin_specs = classic.active_vintage_specs(film_count)
+    builtin_specs = classic.active_vintage_specs(film_count, extra_keys)
     builtin_slot_by_mode = {spec[1]: idx for idx, spec in enumerate(builtin_specs)}
 
     failures: list[str] = []
@@ -340,7 +341,7 @@ def verify(
 
             base_bmp = (
                 theme_bitmap_by_mode[mid] if kind == "theme"
-                else assets.render_vintage_film_bitmap(mid, film_count=film_count)
+                else assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys)
             )
             full_bmp = assets.overlay_exposure_on_bitmap(base_bmp, *DEFAULT_EXP)
             fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
@@ -374,7 +375,7 @@ def verify(
     # 主题位图与内置位图必须互异（否则「命中」无法从像素上证明）
     for mode_id, bmp in resources:
         check("theme_distinct_from_builtin",
-              bmp != assets.render_vintage_film_bitmap(mode_id, film_count=film_count),
+              bmp != assets.render_vintage_film_bitmap(mode_id, film_count=film_count, extra_keys=extra_keys),
               mode_id)
 
     # ---- 4. 缓存 tag 命名空间与快速切换 -------------------------------
@@ -413,7 +414,7 @@ def verify(
         gid, kind = exp
         base_bmp = (
             theme_bitmap_by_mode[mid] if kind == "theme"
-            else assets.render_vintage_film_bitmap(mid, film_count=film_count)
+            else assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys)
         )
         check("fast_switch_no_cross_contamination",
               bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == base_bmp
@@ -535,7 +536,7 @@ def verify(
         grid_p = unpack_fb_to_logical(fb_p)
         base_bmp = (
             theme_bitmap_by_mode[mid] if mid in theme_slot_by_mode
-            else assets.render_vintage_film_bitmap(mid, film_count=film_count)
+            else assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys)
         )
         expected = assets.overlay_exposure_on_bitmap(base_bmp, *ev)
         check("delayed_consumer_pixels", all(
@@ -670,10 +671,13 @@ def main() -> None:
     parser.add_argument("--baseline", type=Path, required=True, help="不带开放主题的同配置构建")
     parser.add_argument("--image", type=Path, required=True, help="开放主题构建 ffboot.bin")
     parser.add_argument("--theme-package", type=Path, required=True, help=".xh1theme 包路径")
+    parser.add_argument("--extra-keys", type=str, default=None,
+                        help="自订组合的扩展胶片 keys（逗号分隔，如 FC,P4,HN,PF）；官方档位省略")
     parser.add_argument("--preview", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--no-mutations", action="store_true")
     args = parser.parse_args()
+    extra_keys = tuple(k.strip().upper() for k in args.extra_keys.split(",")) if args.extra_keys else None
 
     result = verify(
         args.stock.read_bytes(),
@@ -682,6 +686,7 @@ def main() -> None:
         args.theme_package,
         preview_out=args.preview,
         run_mutations=not args.no_mutations,
+        extra_keys=extra_keys,
     )
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
