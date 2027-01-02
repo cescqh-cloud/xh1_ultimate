@@ -491,6 +491,7 @@ def verify(
     *,
     mode: str = "vintage",
     film_count: int = 22,
+    extra_keys: tuple[str, ...] | None = None,
     preview_out: Path | None = None,
     run_mutations: bool = True,
 ) -> dict:
@@ -575,7 +576,7 @@ def verify(
                           res["fallbacks"] == [("photo", 0, 0, 0)] and res["enq_cnt"] == 0,
                           (ctx, mid, res))
     else:
-        specs = classic.active_vintage_specs(film_count)
+        specs = classic.active_vintage_specs(film_count, extra_keys=extra_keys)
         expected_by_mode = {spec[1]: (slot_idx, spec) for slot_idx, spec in enumerate(specs)}
         fb_by_mode: dict[int, bytes] = {}
         default_exp = ("250", "2.8", "400")
@@ -605,7 +606,7 @@ def verify(
                               and draw0[4] == 2 and (draw0[6], draw0[7]) == (0, 0)
                               and draw0[0x46] == 1 and struct.unpack_from("<H", draw0, 0x0A)[0] == gid,
                               (key, len(msgs), cmds[:3], cmds[-1:]))
-                        exp_base_bmp = assets.render_vintage_film_bitmap(mid, film_count=film_count)
+                        exp_base_bmp = assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys)
                         exp_full_bmp = assets.overlay_exposure_on_bitmap(exp_base_bmp, *default_exp)
                         # 完整消费 4 条邮箱绘制指令（Slot 0 底图 + Slot 1 快门 + Slot 2 光圈 + Slot 3 ISO）
                         fb, spi_norm, heights = m_img.render_mailbox_frame(msgs, bg_inv=0, bl_inv=0)
@@ -652,7 +653,7 @@ def verify(
             fb_e, spi_e, h_e = m_img.render_mailbox_frame(r_exp["msgs"])
             grid_e = unpack_fb_to_logical(fb_e)
             ref_bmp = assets.overlay_exposure_on_bitmap(
-                assets.render_vintage_film_bitmap(mid, film_count=film_count), raw_ss, raw_ap, raw_iso,
+                assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys), raw_ss, raw_ap, raw_iso,
             )
             mm = sum(
                 1 for py in range(128) for px in range(128)
@@ -761,7 +762,7 @@ def verify(
             fb_p, _spi_p, _h_p = delayed.render_mailbox_frame(msgs_p)
             grid = unpack_fb_to_logical(fb_p)
             expected = assets.overlay_exposure_on_bitmap(
-                assets.render_vintage_film_bitmap(mid, film_count=film_count), *ev,
+                assets.render_vintage_film_bitmap(mid, film_count=film_count, extra_keys=extra_keys), *ev,
             )
             check("s3_delayed_consumer_pixels", all(
                 grid[y][x] == ((expected[y * 16 + (x >> 3)] >> (7 - (x & 7))) & 1)
@@ -804,7 +805,7 @@ def verify(
         f3 = m_img.dispatch_frame(mode=14, context=0x21, commit=True, nvram_switch=0,
                                   exp_values=("500", "1.4", "1600"), preserve_state=True)
         m_img.render_mailbox_frame(f3["msgs"])
-        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, film_count=film_count)
+        ac_ok = bytes(m_img.uc.mem_read(classic.S2_DECOMP_BUF_VA, 0x800)) == assets.render_vintage_film_bitmap(14, film_count=film_count, extra_keys=extra_keys)
         check("s3_cache_frame3_switch_film",
               ac_ok and len(f3["msgs"]) == 34
               and struct.unpack("<I", m_img.uc.mem_read(classic.S2_LAST_TAG_VA, 4))[0] == ac_slot + 1
@@ -876,7 +877,7 @@ def verify(
         def expect_fail(name: str, mut_buf: bytearray) -> None:
             r = verify(
                 stock, baseline, bytes(mut_buf),
-                mode=mode, film_count=film_count, preview_out=None, run_mutations=False,
+                mode=mode, film_count=film_count, extra_keys=extra_keys, preview_out=None, run_mutations=False,
             )
             rejected = not r["checks_passed"]
             mutation_results[name] = rejected
@@ -961,6 +962,7 @@ def main() -> None:
     parser.add_argument("--image", type=Path, required=True)
     parser.add_argument("--mode", choices=classic.CLASSIC_MODES, default="vintage")
     parser.add_argument("--film-count", type=int, choices=assets.VINTAGE_FILM_COUNTS, default=22)
+    parser.add_argument("--extra-keys", default=None, help="自订胶片组合键，逗号分隔（如 FC,P4,LC,HN,PF）")
     parser.add_argument("--preview", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--no-mutations", action="store_true")
@@ -972,6 +974,7 @@ def main() -> None:
         args.image.read_bytes(),
         mode=args.mode,
         film_count=args.film_count,
+        extra_keys=tuple(args.extra_keys.split(",")) if args.extra_keys else None,
         preview_out=args.preview,
         run_mutations=not args.no_mutations,
     )

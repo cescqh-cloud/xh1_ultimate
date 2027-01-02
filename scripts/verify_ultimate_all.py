@@ -150,7 +150,8 @@ def verify_all(orig_path: Path, out_path: Path, gfx_dat: Path | None, config_jso
     last_icon_id = ((icon_limit >> 4) & 0xF000) | (icon_limit & 0xFFF)
     icon_count = last_icon_id - 0x0BBB
     tone_icons = 0 if stock_tone or tone_main_menu_only else 6
-    assert icon_count in {5 * extra_films + 4 + tone_icons for extra_films in (4, 6, 8, 11, 12, 13)}
+    # 4 款默认（NC/EB/NN/RA）+ 追加款：RP_HN 自订 = 4+5 = 9 款 -> 55 icons
+    assert icon_count in {5 * extra_films + 4 + tone_icons for extra_films in (4, 5, 6, 8, 9, 11, 12, 13)}
     for idx in range(1, icon_count + 1):
         wh, fl, ptr = struct.unpack_from("<III", out, ult.NEW_ICO_EXT_VA + idx * 12)
         assert out[ptr : ptr + 4] == b"GVFF"

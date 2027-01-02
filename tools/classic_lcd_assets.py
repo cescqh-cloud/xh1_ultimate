@@ -54,22 +54,22 @@ RICOH_VINTAGE_SPECS = (
     (26, 29, "BW", "BW", "B&W", "MONO", "ricoh_mono", False),
 )
 NATURAL_SPEC = (27, 30, "HN", "HN", "HASSELBLAD", "DAYLIGHT", "natural_daylight", False)
-VINTAGE_FILM_COUNTS = (20, 22, 24, 27, 28, 29)
-# 自订 24 款组合（FC/P4 + HN + PF 显示为 RICOH POSITIVE、肩屏短名 RP）。
-# 24 档数量与官方 compact-24 相同，badge 分派需要额外的 keys 签名区分；
+VINTAGE_FILM_COUNTS = (20, 22, 24, 25, 27, 28, 29)
+# 自订 25 款组合（FC/P4 + LC + HN + PF/RP）：25 桾，LC 用 mode 25。
 # 仅当调用方显式传入 extra_keys=RP_HN_KEYS 时启用，官方各档行为不变。
-RP_HN_KEYS = ("FC", "P4", "HN", "PF")
-CUSTOM24_RP_HN_SPECS = [
+RP_HN_KEYS = ("FC", "P4", "LC", "HN", "PF")
+CUSTOM25_RP_HN_LC_SPECS = [
     *VINTAGE_FILM_SPECS,
-    (22, *NATURAL_SPEC[1:]),
-    (23, 31, "PF", "RP", "RICOH POSITIVE", "100", "ricoh_diagonal", False),
+    (22, 25, "LC", "LC", "LEICA CLASSIC", "100", "leica_classic", False),
+    (23, 26, "HN", "HN", "HASSELBLAD", "DAYLIGHT", "natural_daylight", False),
+    (24, 27, "PF", "RP", "RICOH POSITIVE", "100", "ricoh_diagonal", False),
 ]
 
 
 def active_vintage_specs(film_count: int, extra_keys: tuple[str, ...] | None = None) -> list[tuple[int, int, str, str, str, str, str, bool]]:
     if extra_keys is not None:
         if tuple(extra_keys) == RP_HN_KEYS:
-            return CUSTOM24_RP_HN_SPECS
+            return CUSTOM25_RP_HN_LC_SPECS
         raise ValueError(f"无法识别的自订复古肩屏胶片组合: {tuple(extra_keys)}")
     if film_count == 20:
         return [spec for spec in VINTAGE_FILM_SPECS if spec[7]]
@@ -660,6 +660,16 @@ def _draw_cinema_sprockets_sides(cv: Canvas1bpp, *, dark_bg: bool = False) -> No
     cv.vline(111, 0, 128, 1)
 
 
+def _draw_dot_ring(cv: Canvas1bpp, cx: int, cy: int, r: int, val: int = 1) -> None:
+    """整数 midpoint 圆环（Leica 圆点徽记的 1bpp 化）。"""
+    for i in range(r + 1):
+        dx = int(round((r * r - i * i) ** 0.5))
+        for x, y in ((cx + dx, cy + i), (cx + dx, cy - i), (cx - dx, cy + i), (cx - dx, cy - i),
+                     (cx + i, cy + dx), (cx + i, cy - dx), (cx - i, cy + dx), (cx - i, cy - dx)):
+            if 0 <= x < cv.w and 0 <= y < cv.h:
+                cv.set(x, y, val)
+
+
 def _draw_pattern_zone(cv: Canvas1bpp, x0: int, y0: int, x1: int, y1: int, pattern: str, val: int = 1) -> None:
     """在指定装饰带绘制原创单色几何纹理，用于区分不同胶片家族。"""
     for y in range(y0, y1):
@@ -787,6 +797,23 @@ def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, 
                 for i in range(3):
                     cv.fill_rect(10 + i * 5, 73, 13 + i * 5, 76, 0)
                     cv.fill_rect(115 - i * 5, 73, 118 - i * 5, 76, 0)
+            _draw_exposure_data_bar(cv)
+            return cv.to_1bpp()
+
+        if style == "leica_classic":
+            # LC 徕卡经典：LEICA 顶带 + 圆点徽记 + 白框超大 LC + 底部 CLASSIC 黑条
+            _draw_sprockets_top_bottom(cv, dark_band=True, count=7, band_h=12)
+            cv.rect(2, 14, 126, 83, 1, thick=2)
+            cv.fill_rect(4, 16, 124, 30, 1)
+            cv.draw_text("LEICA", 10, 20, scale=1, val=0)
+            _draw_dot_ring(cv, 108, 23, 6, val=0)
+            cv.set(108, 23, 0)
+            _draw_pattern_zone(cv, 5, 32, 123, 67, "dots", val=1)
+            cv.fill_rect(10, 36, 118, 63, 0)
+            cv.rect(10, 36, 118, 63, 1, thick=1)
+            cv.draw_text_centered("LC", 10, 118, 39, scale=3, gap=3, val=1, bold=True)
+            cv.fill_rect(32, 69, 124, 81, 1)
+            cv.draw_text_centered("CLASSIC", 32, 124, 72, scale=1, val=0)
             _draw_exposure_data_bar(cv)
             return cv.to_1bpp()
 
@@ -944,6 +971,22 @@ def render_vintage_film_bitmap(mode_id: int, *, with_exposure_bar: bool = True, 
             for i in range(4):
                 cv.fill_rect(12 + i * 6, 101, 16 + i * 6, 105, 0)
                 cv.fill_rect(112 - i * 6, 101, 116 - i * 6, 105, 0)
+        return cv.to_1bpp()
+
+    if style == "leica_classic":
+        # LC 徕卡经典（S2）：LEICA 顶带 + 圆点徽记 + 白框 LC + CLASSIC 黑条
+        _draw_sprockets_top_bottom(cv, dark_band=True, count=7)
+        cv.rect(3, 18, 125, 110, 1, thick=2)
+        cv.fill_rect(5, 20, 123, 38, 1)
+        cv.draw_text("LEICA", 13, 24, scale=1, val=0)
+        _draw_dot_ring(cv, 108, 29, 7, val=0)
+        cv.set(108, 29, 0)
+        _draw_pattern_zone(cv, 7, 40, 121, 80, "dots", val=1)
+        cv.fill_rect(12, 44, 116, 76, 0)
+        cv.rect(12, 44, 116, 76, 1, thick=1)
+        cv.draw_text_centered("LC", 12, 116, 47, scale=3, gap=3, val=1, bold=True)
+        cv.fill_rect(37, 86, 123, 108, 1)
+        cv.draw_text_centered("CLASSIC", 37, 123, 94, scale=1, val=0)
         return cv.to_1bpp()
 
     if style == "classic_neg":

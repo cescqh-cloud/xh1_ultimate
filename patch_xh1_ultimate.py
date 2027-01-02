@@ -89,7 +89,7 @@ EXPERIMENTAL_FILM_KEYS = (*BASE_EXTRA_FILM_KEYS, "NF", "RV", "RT", "RS", "BW")
 NATURAL_FILM_KEYS = (*EXPERIMENTAL_FILM_KEYS, "HN")
 ALL_FILM_KEYS = (*NATURAL_FILM_KEYS, "PF")
 COMPACT_KEYS = ("FC", "P4", "BW", "HN")
-RP_HN_KEYS = ("FC", "P4", "HN", "PF")
+RP_HN_KEYS = ("FC", "P4", "LC", "HN", "PF")
 SEG0_NVRAM_READ_TBL  = 0x00C0682C  # u32[0x59B] (item_id - 1) -> getter case
 SEG0_NVRAM_WRITE_TBL = 0x00BCB324  # u32[0x59B] (item_id - 1) -> setter case
 SEG0_NVRAM_R_DEFAULT = 0x00C10A80
@@ -1658,6 +1658,9 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         "PF": dict(slot=13, ui=34, mode=31, dev=29, ptp=0x1C, after=2,
                    title="POSITIVE FILM", zh="理光正片原厂矩阵，红纯蓝深", en="Ricoh positive film",
                    letters=("P", "F")),
+        "LC": dict(slot=7, ui=28, mode=25, dev=23, ptp=0x16, after=26,
+                   title="LEICA CLASSIC", zh="徕卡经典，高微对比深黑冷阴影暖高光", en="Leica classic look study",
+                   letters=("L", "C")),
     }
     films = []
     if extras.keys() == set(COMPACT_KEYS):
@@ -1665,14 +1668,17 @@ def experimental_film_specs(config: dict, use_chinese: bool) -> list[dict]:
         table["BW"].update(slot=7, after=2)
         table["HN"].update(slot=8)
     if extras.keys() == set(RP_HN_KEYS):
-        # 自订 24 款（FC/P4/HN/PF）：同 compact 思路密集打包 runtime slot（5-8），
-        # 外部编号保持 HN 30 / PF 31；菜单 EB(2) → HN(33) → PF(34)。
+        # 自订 25 款（FC/P4/LC/HN/PF）：同 compact 思路密集打包 runtime slot（5-9），
+        # 外部编号改為 FC 23 / P4 24 / LC 25 / HN 26 / PF 27（全部連續 = trivial dispatch；
+        # 固有規則 dev = mode - 2，故 dev 一併改 23/24/25，不改會令 RAW 檔讀錯行）；
+        # 菜单 EB(2) → LC(28) → HN(33) → PF(34)。
         # PF 以 RICOH POSITIVE 显示，肩屏短名 RP。
-        table["HN"].update(slot=7, after=2)
-        table["PF"].update(slot=8, after=33, title="RICOH POSITIVE",
+        table["LC"].update(slot=7, after=26)
+        table["HN"].update(slot=8, after=28, mode=26, dev=24)
+        table["PF"].update(slot=9, after=33, mode=27, dev=25, title="RICOH POSITIVE",
                            zh="理光正片原厂矩阵，红纯蓝深", en="Ricoh positive film",
                            letters=("R", "P"))
-    for key in (k for k in ALL_FILM_KEYS if k in extras):
+    for key in (k for k in (RP_HN_KEYS if extras.keys() == set(RP_HN_KEYS) else ALL_FILM_KEYS) if k in extras):
         spec = extras[key]
         if not isinstance(spec, dict) or not {"matrix_q10", "curves_rgb"} <= spec.keys():
             raise ValueError(f"{key} 缺少 matrix_q10 或 curves_rgb")
@@ -1883,6 +1889,10 @@ def patch_ffboot_ultimate(
         ch1, ch2 = f["letters"]
         if (compact or rp_hn_profile) and f["key"] == "HN":
             icon_set = base.build_cutout_h(nc_template_icons)
+        elif (compact or rp_hn_profile) and f["key"] == "LC":
+            # LC 全套矢量图标放不下 GVFF 尾洞（Q-Menu 表已到顶），
+            # 沿用理光紧凑八角底 + 双字母，与 HN 特例同级处理。
+            icon_set = base.build_compact_film_gvff_set(nc_template_icons, f["letters"])
         elif ricoh_profile:
             icon_set = base.build_compact_film_gvff_set(nc_template_icons, f["letters"])
         else:
@@ -2373,7 +2383,7 @@ def patch_ffboot_ultimate(
             curves_blob.extend(struct.pack("<28H", *ch))
         matrices_blob.extend(struct.pack("<9hH", *f["matrix_q10"], 0))
 
-    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films), compact=compact, rp_hn=rp_hn_profile)
+    stub_sw, sw_patches = base.build_multi_switch_trampolines(base.STUB_SWITCHES_VA, len(films), compact=compact)
     if base.STUB_SWITCHES_VA + len(stub_sw) > base.DATA_CURVES_VA:
         raise ValueError("胶片模式跳板超过保留空间")
     base.wr_zero_cave(buf, base.SEG1_CAVE_START, base.SEG1_CAVE_END, base.STUB_SWITCHES_VA, stub_sw, "switch_trampolines")

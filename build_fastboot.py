@@ -592,19 +592,21 @@ def build_fastboot_package(
     h3 = extract_hunks(pure, target, [(0x02658000, 0x030DC000)], merge_gap=8)
 
     if enable_lz:
-        gvff_end = max(i for i in range(0x00614000, 0x00620000) if target[i] != 0) + 1
+        # GVFF 尾洞上限随 patch 侧扩至 0x630000（原版镜像 0x6F0000 前 全零，DAL Font 为硬边界）
+        gvff_end = max(i for i in range(0x00614000, 0x00630000) if target[i] != 0) + 1
         e2_end   = max(i for i in range(0x00781000, 0x00790000) if target[i] != 0) + 1
         assert not any(pure[0x00614000:gvff_end]), "原厂 GVFF 尾洞非全零！"
         assert not any(pure[0x00781000:e2_end]), "原厂 Entry2 尾洞非全零！"
         # 确认 GVFF 与 Entry2 除尾洞外无额外差异
         assert pure[0x001E0000:0x00614000] == target[0x001E0000:0x00614000]
+        assert pure[0x00630000:0x006F0000] == target[0x00630000:0x006F0000]
         assert pure[0x006F0000:0x00781000] == target[0x006F0000:0x00781000]
         g0 = pack_patch_group((0x00B51004, rd32(pure, 0x00B51004)), (SEG0_HOOK_B2_VA, rd32(pure, SEG0_HOOK_B2_VA)), h0)
         g1 = pack_patch_group((0x0156D004, rd32(pure, 0x0156D004)), (0x0156D01C, rd32(pure, 0x0156D01C)), h1)
         g2 = pack_lz_group((0x001E0000, rd32(pure, 0x001E0000)), (0x006F0000, rd32(pure, 0x006F0000)), target, [(0x00614000, gvff_end), (0x00781000, e2_end)])
         g3 = pack_patch_group((0x02658000, rd32(pure, 0x02658000)), (0x0265823C, rd32(pure, 0x0265823C)), h3)
     else:
-        h2 = extract_hunks(pure, target, [(0x001E0000, 0x00620000), (0x006F0000, 0x00790000)], merge_gap=12)
+        h2 = extract_hunks(pure, target, [(0x001E0000, 0x00630000), (0x006F0000, 0x00790000)], merge_gap=12)
         g0 = pack_patch_group((0x00B51004, rd32(pure, 0x00B51004)), (SEG0_HOOK_B1_VA, 0xE1A00006), h0)
         g1 = pack_patch_group((0x0156D004, rd32(pure, 0x0156D004)), (0x01751164, rd32(pure, 0x01751164)), h1)
         g2 = pack_patch_group((0x005B5E98, rd32(pure, 0x005B5E98)), (0x006F0000, rd32(pure, 0x006F0000)), h2)
@@ -656,7 +658,7 @@ def build_fastboot_package(
         ("seg0",   0x00B51000, 0x010EE000),
         ("seg1",   0x0156D000, 0x01D03000),
         ("seg2",   0x02658000, 0x030DC000),
-        ("GVFF",   0x001E0000, 0x00620000),
+        ("GVFF",   0x001E0000, 0x00630000),
         ("Entry2", 0x006F0000, 0x00790000),
     ):
         assert sim[s:e] == expected[s:e], f"{name} 仿真回环校验失败！"
